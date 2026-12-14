@@ -8,7 +8,7 @@ async function main() {
 
   const permissions = [
     'crm.*','pipelines.*','immigration.*','academy.*','mbbs.*','education.*','infra.*','foundation.*',
-    'hrms.*','finance.*','documents.*','reports.*','settings.*','admin.*'
+    'hrms.*','finance.*','documents.*','reports.*','settings.*','admin.*','calls.*','calls.read','calls.manage'
   ];
   for (const key of permissions) {
     await prisma.permission.upsert({ where: { key }, update: {}, create: { key, description: key } });
@@ -17,9 +17,9 @@ async function main() {
 
   const roleDefs = [
     { name: 'Super Admin', perms: allPerms.map(p => p.key) },
-    { name: 'MD', perms: ['reports.*','crm.*','pipelines.*','immigration.*','academy.*','mbbs.*','education.*','infra.*','foundation.*','finance.*','hrms.*'] },
+    { name: 'MD', perms: ['reports.*','crm.*','pipelines.*','immigration.*','academy.*','mbbs.*','education.*','infra.*','foundation.*','finance.*','hrms.*','calls.*'] },
     { name: 'Counsellor', perms: ['crm.*','pipelines.*','immigration.*','academy.*','mbbs.*','education.*','documents.*'] },
-    { name: 'HR Manager', perms: ['hrms.*','documents.*','reports.*'] },
+    { name: 'HR Manager', perms: ['hrms.*','documents.*','reports.*','calls.*'] },
     { name: 'Finance', perms: ['finance.*','reports.*','crm.*'] },
     { name: 'Faculty', perms: ['academy.*','documents.*'] },
     { name: 'Front Desk', perms: ['crm.*','documents.*'] },

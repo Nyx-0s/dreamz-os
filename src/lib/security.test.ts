@@ -20,7 +20,7 @@ describe('security guardrails', () => {
     for (const f of routes) {
       const s = fs.readFileSync(f, 'utf8');
       if (f.includes(path.sep + 'auth' + path.sep + '[...nextauth]' + path.sep + 'route.ts')) continue;
-      const hasGuard = s.includes('requirePermission(') || s.includes('requireUser(') || s.includes('getSessionUser(');
+      const hasGuard = s.includes('requirePermission(') || s.includes('requireUser(') || s.includes('getSessionUser(') || s.includes('authenticateDevice(');
       if (!hasGuard) missing.push(path.relative(process.cwd(), f));
     }
     expect(missing).toEqual([]);

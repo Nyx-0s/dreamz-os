@@ -159,3 +159,14 @@ pm test 81 passed (4 files, 66 DB-backed RBAC/integration cases),
 px tsc --noEmit pass, 
 pm run build pass.
 - Not complete: cron scheduler wiring/Windows task/hosting scheduler, external email/WhatsApp actions (awaiting credentials), admin enable/disable persistence (file/DB config), more rules per vertical, retry queue.
+
+
+## 2026-12-14 - Call tracking (official phone / APK sync) - CRM-side foundation
+- Added additive Prisma models + migration `20261214083906_add_call_tracking`: `EmployeeDevice` (hashed device token, active/revoked, issued-by audit) and `CallLog` (employee/device, direction, phone number, contact name, start/end, duration, status, externalId idempotency, optional recording metadata/storage key). No DB reset; migration applied.
+- Added secure device-token auth (`src/lib/call-device-auth.ts`, SHA-256 hashed token, shown once at registration).
+- Added APIs (RBAC/audited): `POST /api/calls/ingest` (device-token JSON ingest, idempotent by device+externalId), `POST /api/calls/ingest/recording` (device-token multipart recording upload, private storage, 25MB cap), `GET /api/calls` (manager/HR scoped list; non-manager scoped to own linked employee), `GET /api/calls/stats` (today/filtered totals + per-employee summary: calls/connected/missed/unique numbers/talk time), `GET/POST /api/calls/devices` (register device + one-time token), `PATCH /api/calls/devices/[id]` (revoke/reactivate), `GET /api/calls/[id]/recording` (RBAC-protected private recording download).
+- Added `/calls` UI (passport shell): today summary, per-employee summary, call logs table, device registration/token reveal, device revoke/reactivate, API contract panel.
+- Added `calls.* / calls.read / calls.manage` permissions (seed + DB upsert). Security guardrail test updated to accept `authenticateDevice()` as valid auth for device endpoints.
+- Tests: `src/lib/calls.integration.test.ts` (real DB) covers device-token ingest, idempotent update, bad-token reject, manager list, permission deny, missing-recording 404. Cleanup only test-created rows.
+- Verification (this slice): `npx tsc --noEmit` pass; `npm test` = 5 files passed, 87 tests passed (includes 6 call-tracking integration tests); `npm run build` pass (includes /calls and /api/calls/* routes).
+- **External dependency (not faked):** the Android APK itself (call-log/recording capture + background sync + Android permissions) is NOT built in this Next.js repo. CRM-side contract is ready; APK must be built as a separate Android project and configured with the issued device token + server URL.

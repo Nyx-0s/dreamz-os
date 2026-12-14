@@ -4,9 +4,20 @@ import { authOptions } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
+function startOfTodayIST() {
+  const now = new Date();
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const istNow = new Date(now.getTime() + istOffsetMs);
+  const istStart = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0));
+  return new Date(istStart.getTime() - istOffsetMs);
+}
+function fmtDur(sec:number){ sec = Math.max(0, Math.floor(sec||0)); const h=Math.floor(sec/3600); const m=Math.floor((sec%3600)/60); const s=sec%60; return h>0? `${h}h ${m}m`: m>0? `${m}m ${s}s`:`${s}s`; }
+
 async function getStats() {
   const now = new Date();
-  const [leads, openCases, enrollments, employees, pendingFollowUps, payments, byVertical, recentLeads, overdueTasks, overdueLeads] = await Promise.all([
+  const dayStart = startOfTodayIST();
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
+  const [leads, openCases, enrollments, employees, pendingFollowUps, payments, byVertical, recentLeads, overdueTasks, overdueLeads, todayCalls, todayCallLogs] = await Promise.all([
     prisma.lead.count({ where: { deletedAt: null } }),
     prisma.caseRecord.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, deletedAt: null } }),
     prisma.enrollment.count({ where: { status: { in: ['ENROLLED', 'ACTIVE'] } } }),
@@ -17,8 +28,21 @@ async function getStats() {
     prisma.lead.findMany({ where: { deletedAt: null }, include: { person: true, owner: true }, orderBy: { createdAt: 'desc' }, take: 8 }),
     prisma.task.findMany({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, dueAt: { lte: now } }, include: { assignee: true, lead: { include: { person: true } }, case: true }, orderBy: { dueAt: 'asc' }, take: 10 }),
     prisma.lead.findMany({ where: { deletedAt: null, nextFollowUpAt: { lte: now }, status: { in: ['NEW','CONTACTED','QUALIFIED'] } }, include: { person: true, owner: true }, orderBy: { nextFollowUpAt: 'asc' }, take: 10 }),
+    prisma.callLog.aggregate({ where: { startedAt: { gte: dayStart, lte: dayEnd } }, _count: { _all: true }, _sum: { durationSeconds: true } }),
+    prisma.callLog.findMany({ where: { startedAt: { gte: dayStart, lte: dayEnd } }, select: { employeeId:true, durationSeconds:true, direction:true, status:true, phoneNumber:true, employee: { select: { id:true, firstName:true, lastName:true, employeeCode:true, department:true, designation:true } } } }),
   ]);
-  return { leads, openCases, enrollments, employees, pendingFollowUps, collections: Number(payments._sum.amount || 0), byVertical, recentLeads, overdueTasks, overdueLeads };
+  const callByEmp = new Map<string, any>();
+  for (const l of todayCallLogs as any[]) {
+    const k = l.employeeId;
+    if (!callByEmp.has(k)) callByEmp.set(k, { employee: l.employee, calls: 0, durationSeconds: 0, missed: 0, connected: 0, unique: new Set<string>() });
+    const r = callByEmp.get(k);
+    r.calls += 1; r.durationSeconds += l.durationSeconds || 0;
+    if (l.direction === 'MISSED' || l.status === 'MISSED') r.missed += 1;
+    if (l.status === 'CONNECTED' || (l.durationSeconds || 0) > 0) r.connected += 1;
+    if (l.phoneNumber) r.unique.add(l.phoneNumber);
+  }
+  const callsByEmployee = Array.from(callByEmp.values()).map((r:any)=>({ ...r, unique: r.unique.size })).sort((a:any,b:any)=>b.calls-a.calls || b.durationSeconds-a.durationSeconds).slice(0,10);
+  return { leads, openCases, enrollments, employees, pendingFollowUps, collections: Number(payments._sum.amount || 0), byVertical, recentLeads, overdueTasks, overdueLeads, callsToday: todayCalls._count._all || 0, callDurationToday: Number(todayCalls._sum.durationSeconds || 0), callsByEmployee };
 }
 
 export default async function DashboardPage() {
@@ -31,6 +55,7 @@ export default async function DashboardPage() {
     { label: 'Active Employees', value: String(stats.employees), note: 'Current workforce' },
     { label: 'Overdue Tasks', value: String(stats.pendingFollowUps), note: 'Needs action' },
     { label: 'Collections', value: `Rs ${stats.collections.toLocaleString('en-IN')}`, note: 'Received payments' },
+    { label: "Calls Today", value: String(stats.callsToday), note: fmtDur(stats.callDurationToday) + ' talk time' },
   ];
   return (
     <div className="space-y-6 perspective">
@@ -51,7 +76,7 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-4 perspective">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-7 gap-4 perspective">
         {cards.map((c, i) => (
           <div key={c.label} className={`card tilt-card shine p-5 ${i === 0 ? 'bg-[#141414] text-white border-[#141414] glow-lime' : ''}`} style={{animationDelay: `${i*60}ms`}}>
             <div className={`text-[11px] uppercase tracking-[0.14em] ${i===0 ? 'text-[#b8f02a]' : 'text-slate-500'}`}>{c.label}</div>
@@ -81,6 +106,20 @@ export default async function DashboardPage() {
           ))}
           {stats.byVertical.length === 0 && <div className="text-sm text-slate-500">No vertical data yet.</div>}
         </div>
+      </div>
+
+      <div className="card tilt-card p-5">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="font-semibold text-lg tracking-tight">Today's employee calls</h2>
+            <p className="text-xs text-slate-500 mt-1">Live from official-phone call sync (IST day). Name, role, calls, talk time.</p>
+          </div>
+          <a href="/calls" className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#7a1f2d] underline">Open call logs</a>
+        </div>
+        <div className="overflow-x-auto"><table className="table"><thead><tr><th>Employee</th><th>Role / Dept</th><th>Calls</th><th>Connected</th><th>Missed</th><th>Unique numbers</th><th>Talk time</th></tr></thead><tbody>
+          {stats.callsByEmployee.map((r: any) => (<tr key={r.employee.id}><td className="font-medium">{r.employee.firstName} {r.employee.lastName || ''}<div className="text-xs text-slate-500">{r.employee.employeeCode || ''}</div></td><td>{r.employee.designation || '-'}<div className="text-xs text-slate-500">{r.employee.department || ''}</div></td><td>{r.calls}</td><td>{r.connected}</td><td>{r.missed}</td><td>{r.unique}</td><td className="font-medium">{fmtDur(r.durationSeconds)}</td></tr>))}
+          {stats.callsByEmployee.length === 0 && <tr><td colSpan={7} className="text-slate-500 py-6">No calls synced today yet. Register a device on <a className="underline" href="/calls">Calls</a> and sync from the official phone.</td></tr>}
+        </tbody></table></div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 perspective">

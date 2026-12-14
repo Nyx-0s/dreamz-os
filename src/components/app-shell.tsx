@@ -12,6 +12,7 @@ const nav = [
   { href: '/my-workspace', label: 'My Workspace', short: 'ME' },
   { href: '/leads', label: 'CRM', short: 'CRM' },
   { href: '/dedupe', label: 'Dedupe', short: 'DUP' },
+  { href: '/calls', label: 'Calls', short: 'CAL' },
   { href: '/reports', label: 'Reports', short: 'RPT' },
   { href: '/pipelines', label: 'Pipelines', short: 'PIPE' },
   { href: '/immigration', label: 'Immigration', short: 'IMM' },
