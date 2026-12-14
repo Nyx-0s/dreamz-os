@@ -7,6 +7,7 @@ export type AutomationRule = {
   description: string;
   trigger: 'schedule' | 'event';
   config?: Record<string, any>;
+  requireApproval?: boolean;
 };
 
 export const AUTOMATION_RULES: AutomationRule[] = [
@@ -19,6 +20,46 @@ export const AUTOMATION_RULES: AutomationRule[] = [
 ];
 
 function dayKey(d = new Date()) { return d.toISOString().slice(0,10); }
+
+async function getMergedRules(): Promise<AutomationRule[]> {
+  try {
+    const settings = await (prisma as any).automationRuleSetting.findMany();
+    const byId = new Map(settings.map((s: any) => [s.ruleId, s]));
+    return AUTOMATION_RULES.map(r => {
+      const s: any = byId.get(r.id);
+      if (!s) return r;
+      return { ...r, enabled: !!s.enabled, requireApproval: !!s.requireApproval, config: { ...(r.config || {}), ...((s.config as any) || {}) } };
+    });
+  } catch {
+    return AUTOMATION_RULES;
+  }
+}
+
+export async function listAutomationRules() {
+  const rules = await getMergedRules();
+  try {
+    const settings = await (prisma as any).automationRuleSetting.findMany();
+    const byId = new Map(settings.map((s: any) => [s.ruleId, s]));
+    return rules.map(r => ({ ...r, lastRunAt: (byId.get(r.id) as any)?.lastRunAt || null }));
+  } catch { return rules; }
+}
+
+export async function upsertAutomationRuleSetting(ruleId: string, data: { enabled?: boolean; requireApproval?: boolean; config?: Record<string, any> }, userId?: string) {
+  const base = AUTOMATION_RULES.find(r => r.id === ruleId);
+  if (!base) throw new Error('NOT_FOUND');
+  const existing = await (prisma as any).automationRuleSetting.findUnique({ where: { ruleId } }).catch(()=>null);
+  const next = {
+    enabled: typeof data.enabled === 'boolean' ? data.enabled : (existing?.enabled ?? base.enabled),
+    requireApproval: typeof data.requireApproval === 'boolean' ? data.requireApproval : (existing?.requireApproval ?? false),
+    config: data.config ?? existing?.config ?? base.config ?? {},
+    updatedById: userId || null,
+  };
+  return (prisma as any).automationRuleSetting.upsert({
+    where: { ruleId },
+    update: next,
+    create: { ruleId, ...next },
+  });
+}
 
 async function alreadyRan(dedupeKey: string) {
   const existing = await prisma.auditLog.findFirst({ where: { action: 'AUTOMATION_RUN', entityId: dedupeKey } });
@@ -34,14 +75,19 @@ async function notify(userId: string | null | undefined, title: string, body: st
   return prisma.notification.create({ data: { userId, channel: 'IN_APP', title, body, status: 'PENDING', meta: meta as any } });
 }
 
-export async function runAutomations(opts?: { ruleIds?: string[]; dryRun?: boolean }) {
+export async function runAutomations(opts?: { ruleIds?: string[]; dryRun?: boolean; actorId?: string; approved?: boolean }) {
   const now = new Date();
   const today = dayKey(now);
   const results: any[] = [];
-  const rules = AUTOMATION_RULES.filter(r => r.enabled && (!opts?.ruleIds || opts.ruleIds.includes(r.id)));
+  const merged = await getMergedRules();
+  const rules = merged.filter(r => r.enabled && (!opts?.ruleIds || opts.ruleIds.includes(r.id)));
 
   for (const rule of rules) {
     try {
+      if (rule.requireApproval && !opts?.approved && !opts?.dryRun) {
+        results.push({ ruleId: rule.id, skipped: true, reason: 'Approval required (run with approved=true or dryRun)' });
+        continue;
+      }
       if (rule.id === 'overdue_followup_reminder') {
         const items = await prisma.lead.findMany({ where: { deletedAt: null, nextFollowUpAt: { lt: now }, status: { notIn: ['CONVERTED','LOST','CLOSED'] as any } }, take: 200 });
         let count = 0;
@@ -151,6 +197,17 @@ export async function runAutomations(opts?: { ruleIds?: string[]; dryRun?: boole
       await prisma.auditLog.create({ data: { action: 'AUTOMATION_ERROR', entityType: 'Automation', entityId: rule.id, summary: `Automation error: ${rule.id}`, after: { error: err?.message || String(err) } as any } }).catch(() => null);
     }
   }
+
+  // record last run timestamp for rules that were evaluated
+  try {
+    for (const r of rules) {
+      await (prisma as any).automationRuleSetting.upsert({
+        where: { ruleId: r.id },
+        update: { lastRunAt: now },
+        create: { ruleId: r.id, enabled: r.enabled, requireApproval: !!r.requireApproval, config: r.config || {}, lastRunAt: now },
+      });
+    }
+  } catch {}
 
   return { ranAt: now.toISOString(), results };
 }

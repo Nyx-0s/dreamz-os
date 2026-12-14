@@ -93,26 +93,27 @@ model OrganizationUnit {
 }
 
 model User {
-  id            String            @id @default(uuid())
-  email         String            @unique
-  name          String
-  passwordHash  String
-  status        UserStatus        @default(ACTIVE)
-  orgUnitId     String?
-  orgUnit       OrganizationUnit? @relation(fields: [orgUnitId], references: [id])
-  employee      Employee?
-  roles         UserRole[]
-  ownedLeads    Lead[]            @relation("LeadOwner")
-  ownedCases    CaseRecord[]      @relation("CaseOwner")
-  assignedTasks Task[]            @relation("TaskAssignee")
-  createdTasks  Task[]            @relation("TaskCreator")
-  interactions  Interaction[]
-  auditLogs     AuditLog[]        @relation("AuditActor")
-  notifications Notification[]
-  issuedDevices EmployeeDevice[]  @relation("DeviceIssuedBy")
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
-  deletedAt     DateTime?
+  id                     String                  @id @default(uuid())
+  email                  String                  @unique
+  name                   String
+  passwordHash           String
+  status                 UserStatus              @default(ACTIVE)
+  orgUnitId              String?
+  orgUnit                OrganizationUnit?       @relation(fields: [orgUnitId], references: [id])
+  employee               Employee?
+  roles                  UserRole[]
+  ownedLeads             Lead[]                  @relation("LeadOwner")
+  ownedCases             CaseRecord[]            @relation("CaseOwner")
+  assignedTasks          Task[]                  @relation("TaskAssignee")
+  createdTasks           Task[]                  @relation("TaskCreator")
+  interactions           Interaction[]
+  auditLogs              AuditLog[]              @relation("AuditActor")
+  notifications          Notification[]
+  issuedDevices          EmployeeDevice[]        @relation("DeviceIssuedBy")
+  automationRuleSettings AutomationRuleSetting[] @relation("AutomationRuleUpdatedBy")
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  deletedAt              DateTime?
 }
 
 model Role {
@@ -925,6 +926,19 @@ model EmployeeDevice {
 
   @@index([employeeId, isActive])
   @@index([tokenPrefix])
+}
+
+model AutomationRuleSetting {
+  id              String    @id @default(uuid())
+  ruleId          String    @unique
+  enabled         Boolean   @default(true)
+  requireApproval Boolean   @default(false)
+  config          Json?
+  lastRunAt       DateTime?
+  updatedById     String?
+  updatedBy       User?     @relation("AutomationRuleUpdatedBy", fields: [updatedById], references: [id])
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }
 
 model CallLog {

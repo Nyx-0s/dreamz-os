@@ -13,3 +13,12 @@ backups/
 .opencode/
 
 tsconfig.tsbuildinfo
+
+# Android
+android-call-tracker/.gradle/
+android-call-tracker/local.properties
+android-call-tracker/**/build/
+android-call-tracker/.idea/
+android-call-tracker/*.iml
+playwright-report/
+test-results/
