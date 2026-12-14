@@ -1,0 +1,61 @@
+import { NextRequest } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { ok, bad, handleApiError } from '@/lib/api';
+import { requirePermission } from '@/lib/rbac';
+import { auditLog } from '@/lib/audit';
+import { savePrivateFile } from '@/lib/storage';
+
+const ALLOWED = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
+const MAX_BYTES = 10 * 1024 * 1024; // 10MB
+
+export async function POST(req: NextRequest) {
+  try {
+    const user = await requirePermission('documents.*');
+    const form = await req.formData();
+    const file = form.get('file');
+    const title = String(form.get('title') || '');
+    const sensitivity = String(form.get('sensitivity') || 'NORMAL');
+    const caseId = String(form.get('caseId') || '');
+    const personId = String(form.get('personId') || '');
+    if (!(file instanceof File)) return bad('File is required', 400);
+    if (!title.trim()) return bad('Title is required', 400);
+    if (file.size > MAX_BYTES) return bad('File too large (max 10MB)', 400);
+    if (file.type && !ALLOWED.has(file.type)) return bad(`Unsupported file type: ${file.type}`, 400);
+
+    // verify linked entities and access
+    if (caseId) {
+      const c = await prisma.caseRecord.findUnique({ where: { id: caseId } });
+      if (!c) return bad('Linked case not found', 404);
+      const { assertRecordAccess } = await import('@/lib/rbac');
+      assertRecordAccess(user, c.ownerId);
+    }
+    if (personId) {
+      const p = await prisma.person.findUnique({ where: { id: personId } });
+      if (!p) return bad('Linked person not found', 404);
+    }
+
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const saved = savePrivateFile(bytes, file.name || 'upload');
+
+    const doc = await prisma.document.create({
+      data: {
+        title: title.trim(),
+        fileName: file.name || 'upload',
+        mimeType: file.type || null,
+        sizeBytes: file.size,
+        storageKey: saved.storageKey,
+        sensitivity: sensitivity === 'SENSITIVE' ? 'SENSITIVE' : 'NORMAL',
+        uploadedById: user.id,
+        links: {
+          create: [
+            ...(caseId ? [{ caseId, entityType: 'CaseRecord', entityId: caseId }] : []),
+            ...(personId ? [{ personId, entityType: 'Person', entityId: personId }] : []),
+          ],
+        },
+      },
+    });
+    await prisma.documentAccessLog.create({ data: { documentId: doc.id, userId: user.id, action: 'UPLOAD' } });
+    await auditLog({ actorId: user.id, action: 'UPLOAD_DOCUMENT', entityType: 'Document', entityId: doc.id, summary: `Uploaded document ${doc.title}`, after: { fileName: doc.fileName, sensitivity: doc.sensitivity, caseId: caseId || null } });
+    return ok({ document: { id: doc.id, title: doc.title, fileName: doc.fileName, sensitivity: doc.sensitivity } }, 201);
+  } catch (e) { return handleApiError(e); }
+}

@@ -1,0 +1,156 @@
+import { prisma } from '@/lib/prisma';
+
+export type AutomationRule = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  description: string;
+  trigger: 'schedule' | 'event';
+  config?: Record<string, any>;
+};
+
+export const AUTOMATION_RULES: AutomationRule[] = [
+  { id: 'overdue_followup_reminder', name: 'Overdue follow-up reminder', enabled: true, trigger: 'schedule', description: 'Creates in-app notification for lead owners when follow-ups are overdue.', config: { daysOverdue: 0 } },
+  { id: 'overdue_task_reminder', name: 'Overdue task reminder', enabled: true, trigger: 'schedule', description: 'Creates in-app notification for assignees when tasks are overdue.', config: {} },
+  { id: 'stale_lead_alert', name: 'Stale lead alert', enabled: true, trigger: 'schedule', description: 'Alerts owners/managers about leads with no update in N days.', config: { staleDays: 3 } },
+  { id: 'pending_leave_reminder', name: 'Pending leave approval reminder', enabled: true, trigger: 'schedule', description: 'Notifies HR/management about pending leave requests.', config: {} },
+  { id: 'pending_refund_alert', name: 'Pending refund approval alert', enabled: true, trigger: 'schedule', description: 'Notifies finance about pending refund requests.', config: {} },
+  { id: 'due_charge_reminder', name: 'Due charge reminder', enabled: true, trigger: 'schedule', description: 'Notifies finance about overdue unpaid charges.', config: {} },
+];
+
+function dayKey(d = new Date()) { return d.toISOString().slice(0,10); }
+
+async function alreadyRan(dedupeKey: string) {
+  const existing = await prisma.auditLog.findFirst({ where: { action: 'AUTOMATION_RUN', entityId: dedupeKey } });
+  return !!existing;
+}
+
+async function logRun(ruleId: string, dedupeKey: string, summary: string, meta?: any) {
+  await prisma.auditLog.create({ data: { action: 'AUTOMATION_RUN', entityType: 'Automation', entityId: dedupeKey, summary, after: { ruleId, dedupeKey, ...(meta||{}) } as any } });
+}
+
+async function notify(userId: string | null | undefined, title: string, body: string, meta?: any) {
+  if (!userId) return null;
+  return prisma.notification.create({ data: { userId, channel: 'IN_APP', title, body, status: 'PENDING', meta: meta as any } });
+}
+
+export async function runAutomations(opts?: { ruleIds?: string[]; dryRun?: boolean }) {
+  const now = new Date();
+  const today = dayKey(now);
+  const results: any[] = [];
+  const rules = AUTOMATION_RULES.filter(r => r.enabled && (!opts?.ruleIds || opts.ruleIds.includes(r.id)));
+
+  for (const rule of rules) {
+    try {
+      if (rule.id === 'overdue_followup_reminder') {
+        const items = await prisma.lead.findMany({ where: { deletedAt: null, nextFollowUpAt: { lt: now }, status: { notIn: ['CONVERTED','LOST','CLOSED'] as any } }, take: 200 });
+        let count = 0;
+        for (const l of items) {
+          const dedupeKey = `${rule.id}:${l.id}:${today}`;
+          if (await alreadyRan(dedupeKey)) continue;
+          if (!opts?.dryRun) {
+            await notify(l.ownerId, 'Overdue follow-up', `Lead follow-up is overdue (due ${l.nextFollowUpAt?.toLocaleDateString() || ''}).`, { leadId: l.id, ruleId: rule.id });
+            await logRun(rule.id, dedupeKey, `Overdue follow-up reminder for lead ${l.id}`, { leadId: l.id });
+          }
+          count++;
+        }
+        results.push({ ruleId: rule.id, matched: items.length, actions: count, dryRun: !!opts?.dryRun });
+      }
+
+      else if (rule.id === 'overdue_task_reminder') {
+        const items = await prisma.task.findMany({ where: { status: { in: ['OPEN','IN_PROGRESS'] as any }, dueAt: { lt: now } }, take: 200 });
+        let count = 0;
+        for (const t of items) {
+          const dedupeKey = `${rule.id}:${t.id}:${today}`;
+          if (await alreadyRan(dedupeKey)) continue;
+          if (!opts?.dryRun) {
+            await notify(t.assigneeId, 'Overdue task', `Task "${t.title}" is overdue.`, { taskId: t.id, ruleId: rule.id });
+            await logRun(rule.id, dedupeKey, `Overdue task reminder ${t.id}`, { taskId: t.id });
+          }
+          count++;
+        }
+        results.push({ ruleId: rule.id, matched: items.length, actions: count, dryRun: !!opts?.dryRun });
+      }
+
+      else if (rule.id === 'stale_lead_alert') {
+        const staleDays = Number(rule.config?.staleDays ?? 3);
+        const cutoff = new Date(now.getTime() - staleDays*24*60*60*1000);
+        const items = await prisma.lead.findMany({ where: { deletedAt: null, status: { in: ['NEW','CONTACTED'] as any }, updatedAt: { lt: cutoff } }, take: 200 });
+        let count = 0;
+        for (const l of items) {
+          const dedupeKey = `${rule.id}:${l.id}:${today}`;
+          if (await alreadyRan(dedupeKey)) continue;
+          if (!opts?.dryRun) {
+            await notify(l.ownerId, 'Stale lead alert', `Lead has had no update since ${l.updatedAt.toLocaleDateString()}.`, { leadId: l.id, ruleId: rule.id });
+            await logRun(rule.id, dedupeKey, `Stale lead alert ${l.id}`, { leadId: l.id, staleDays });
+          }
+          count++;
+        }
+        results.push({ ruleId: rule.id, matched: items.length, actions: count, staleDays, dryRun: !!opts?.dryRun });
+      }
+
+      else if (rule.id === 'pending_leave_reminder') {
+        const items = await prisma.leaveRequest.findMany({ where: { status: 'PENDING' }, include: { employee: true }, take: 200 });
+        const hrUsers = await prisma.user.findMany({ where: { deletedAt: null, roles: { some: { role: { name: { in: ['HR Manager','Super Admin','MD','CEO'] } } } } }, take: 20 });
+        let count = 0;
+        for (const l of items) {
+          for (const u of hrUsers) {
+            const dedupeKey = `${rule.id}:${l.id}:${u.id}:${today}`;
+            if (await alreadyRan(dedupeKey)) continue;
+            if (!opts?.dryRun) {
+              await notify(u.id, 'Pending leave approval', `${l.employee.firstName} ${l.employee.lastName || ''} has a pending ${l.type} leave request.`, { leaveRequestId: l.id, ruleId: rule.id });
+              await logRun(rule.id, dedupeKey, `Pending leave reminder ${l.id} -> ${u.email}`, { leaveRequestId: l.id, userId: u.id });
+            }
+            count++;
+          }
+        }
+        results.push({ ruleId: rule.id, matched: items.length, actions: count, dryRun: !!opts?.dryRun });
+      }
+
+      else if (rule.id === 'pending_refund_alert') {
+        const items = await prisma.payment.findMany({ where: { status: 'PENDING', reference: { startsWith: 'REFUND_REQ:' } }, take: 200 });
+        const financeUsers = await prisma.user.findMany({ where: { deletedAt: null, roles: { some: { role: { name: { in: ['Finance Manager','Super Admin','MD','CEO'] } } } } }, take: 20 });
+        let count = 0;
+        for (const p of items) {
+          for (const u of financeUsers) {
+            const dedupeKey = `${rule.id}:${p.id}:${u.id}:${today}`;
+            if (await alreadyRan(dedupeKey)) continue;
+            if (!opts?.dryRun) {
+              await notify(u.id, 'Pending refund request', `Refund request ${p.reference} for amount ${Number(p.amount).toLocaleString('en-IN')} is pending approval.`, { paymentId: p.id, ruleId: rule.id });
+              await logRun(rule.id, dedupeKey, `Pending refund alert ${p.id} -> ${u.email}`, { paymentId: p.id, userId: u.id });
+            }
+            count++;
+          }
+        }
+        results.push({ ruleId: rule.id, matched: items.length, actions: count, dryRun: !!opts?.dryRun });
+      }
+
+      else if (rule.id === 'due_charge_reminder') {
+        const items = await prisma.charge.findMany({ where: { status: { in: ['PENDING','PARTIAL'] as any }, dueDate: { lt: now } }, take: 200 });
+        const financeUsers = await prisma.user.findMany({ where: { deletedAt: null, roles: { some: { role: { name: { in: ['Finance Manager','Super Admin','MD','CEO'] } } } } }, take: 20 });
+        let count = 0;
+        for (const c of items) {
+          for (const u of financeUsers) {
+            const dedupeKey = `${rule.id}:${c.id}:${u.id}:${today}`;
+            if (await alreadyRan(dedupeKey)) continue;
+            if (!opts?.dryRun) {
+              await notify(u.id, 'Overdue charge', `Charge "${c.description}" is overdue/unpaid (status ${c.status}).`, { chargeId: c.id, ruleId: rule.id });
+              await logRun(rule.id, dedupeKey, `Due charge reminder ${c.id} -> ${u.email}`, { chargeId: c.id, userId: u.id });
+            }
+            count++;
+          }
+        }
+        results.push({ ruleId: rule.id, matched: items.length, actions: count, dryRun: !!opts?.dryRun });
+      }
+
+      else {
+        results.push({ ruleId: rule.id, skipped: true, reason: 'No handler' });
+      }
+    } catch (err: any) {
+      results.push({ ruleId: rule.id, error: err?.message || String(err) });
+      await prisma.auditLog.create({ data: { action: 'AUTOMATION_ERROR', entityType: 'Automation', entityId: rule.id, summary: `Automation error: ${rule.id}`, after: { error: err?.message || String(err) } as any } }).catch(() => null);
+    }
+  }
+
+  return { ranAt: now.toISOString(), results };
+}

@@ -1,0 +1,32 @@
+import { NextRequest } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { ok, bad, handleApiError } from '@/lib/api';
+import { requirePermission } from '@/lib/rbac';
+import { auditLog } from '@/lib/audit';
+
+const schema = z.object({ firstName: z.string().min(1), lastName: z.string().optional(), email: z.string().optional(), phone: z.string().optional(), department: z.string().optional(), designation: z.string().optional(), status: z.string().optional() });
+
+export async function GET() {
+  try {
+    // allow HRMS or academy to read employees for teacher assignment
+    const { getSessionUser, hasPermission } = await import('@/lib/rbac');
+    const user = await getSessionUser();
+    if (!user) throw new Error('UNAUTHORIZED');
+    if (!hasPermission(user, 'hrms.*') && !hasPermission(user, 'academy.*')) throw new Error('FORBIDDEN');
+    const employees = await prisma.employee.findMany({ where: { deletedAt: null }, orderBy: { createdAt: 'desc' }, take: 200 });
+    return ok({ employees });
+  }
+  catch (e) { return handleApiError(e); }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const user = await requirePermission('hrms.*');
+    const body = await req.json(); const parsed = schema.safeParse(body);
+    if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
+    const employee = await prisma.employee.create({ data: { ...parsed.data, status: parsed.data.status || 'ACTIVE' } });
+    await auditLog({ actorId: user.id, action: 'CREATE', entityType: 'Employee', entityId: employee.id, summary: `Created employee ${employee.firstName}`, after: employee });
+    return ok({ employee }, 201);
+  } catch (e) { return handleApiError(e); }
+}
