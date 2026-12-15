@@ -20,6 +20,11 @@ describe('security guardrails', () => {
     for (const f of routes) {
       const s = fs.readFileSync(f, 'utf8');
       if (f.includes(path.sep + 'auth' + path.sep + '[...nextauth]' + path.sep + 'route.ts')) continue;
+      // Meta webhooks cannot log in; they are protected by X-Hub-Signature-256 verification instead.
+      if (f.includes(path.join('integrations', 'meta') + path.sep)) {
+        expect(s).toContain('verifySignature(');
+        continue;
+      }
       const hasGuard = s.includes('requirePermission(') || s.includes('requireUser(') || s.includes('getSessionUser(') || s.includes('authenticateDevice(');
       if (!hasGuard) missing.push(path.relative(process.cwd(), f));
     }

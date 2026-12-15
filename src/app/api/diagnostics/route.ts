@@ -1,4 +1,4 @@
-import { ok, bad, handleApiError } from '@/lib/api';
+﻿import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, isManagerRole, hasPermission } from '@/lib/rbac';
 import { prisma } from '@/lib/prisma';
 import fs from 'fs';
@@ -37,9 +37,13 @@ export async function GET() {
       WHATSAPP_PHONE_NUMBER_ID: env('WHATSAPP_PHONE_NUMBER_ID'),
       SMTP_HOST: env('SMTP_HOST') || env('EMAIL_SERVER_HOST'),
       SMTP_USER: env('SMTP_USER') || env('EMAIL_SERVER_USER'),
+      META_VERIFY_TOKEN: env('META_VERIFY_TOKEN'),
+      META_APP_SECRET: env('META_APP_SECRET'),
+      META_PAGE_ACCESS_TOKEN: env('META_PAGE_ACCESS_TOKEN'),
     };
     checks.integrations = {
       google: { configured: checks.env.GOOGLE_CLIENT_ID && checks.env.GOOGLE_CLIENT_SECRET, note: 'OAuth credentials presence only; live verification requires authorized test.' },
+      metaLeadAds: { configured: !!(process.env.META_VERIFY_TOKEN) && !!(process.env.META_APP_SECRET), hasPageToken: !!(process.env.META_PAGE_ACCESS_TOKEN), note: 'Meta Lead Ads webhook ready at /api/integrations/meta/leads. Needs META_VERIFY_TOKEN/META_APP_SECRET/META_PAGE_ACCESS_TOKEN and live webhook config.' },
       whatsapp: { configured: checks.env.WHATSAPP_TOKEN && checks.env.WHATSAPP_PHONE_NUMBER_ID, note: 'Official WhatsApp Business Platform only. No unofficial automation.' },
       email: { configured: checks.env.SMTP_HOST && checks.env.SMTP_USER, note: 'SMTP/Google Workspace credentials presence only; live send requires credentials.' },
       callTracking: { configured: true, note: 'CRM-side device token ingest/list/stats ready. Android APK is a separate build.' },
@@ -58,3 +62,5 @@ export async function GET() {
     return ok(checks);
   } catch (e) { return handleApiError(e); }
 }
+
+
