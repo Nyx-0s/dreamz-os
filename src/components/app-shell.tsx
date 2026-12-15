@@ -13,6 +13,7 @@ const nav = [
   { href: '/leads', label: 'CRM', short: 'CRM' },
   { href: '/dedupe', label: 'Dedupe', short: 'DUP' },
   { href: '/calls', label: 'Calls', short: 'CAL' },
+  { href: '/messages', label: 'Messages', short: 'MSG' },
   { href: '/reports', label: 'Reports', short: 'RPT' },
   { href: '/pipelines', label: 'Pipelines', short: 'PIPE' },
   { href: '/immigration', label: 'Immigration', short: 'IMM' },

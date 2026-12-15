@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { authenticateDevice } from '@/lib/call-device-auth';
-import { savePrivateFile } from '@/lib/storage';
+import { savePrivateFileSmart } from '@/lib/storage';
 import { auditLog } from '@/lib/audit';
 
 export async function POST(req: NextRequest) {
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
     const bytes = Buffer.from(await file.arrayBuffer());
     const max = 25 * 1024 * 1024; // 25MB
     if (bytes.length > max) return bad('Recording too large (max 25MB)', 413);
-    const saved = savePrivateFile(bytes, file.name || 'recording.bin');
+    const saved = await savePrivateFileSmart(bytes, file.name || 'recording.bin');
 
     const updated = await prisma.callLog.update({
       where: { id: log.id },

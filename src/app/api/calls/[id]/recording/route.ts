@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { bad, handleApiError } from '@/lib/api';
 import { requirePermission, isManagerRole } from '@/lib/rbac';
-import { readPrivateFile } from '@/lib/storage';
+import { readPrivateFileSmart } from '@/lib/storage';
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -14,7 +14,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       if (!self || self.id !== log.employeeId) return bad('Forbidden', 403);
     }
     if (!log.recordingStorageKey) return bad('No recording for this call', 404);
-    const file = readPrivateFile(log.recordingStorageKey);
+    const file = await readPrivateFileSmart(log.recordingStorageKey);
     return new NextResponse(file.buffer, {
       headers: {
         'Content-Type': log.recordingMimeType || 'application/octet-stream',

@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
-import { savePrivateFile } from '@/lib/storage';
+import { savePrivateFileSmart } from '@/lib/storage';
 
 const ALLOWED = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
 const MAX_BYTES = 10 * 1024 * 1024; // 10MB
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
-    const saved = savePrivateFile(bytes, file.name || 'upload');
+    const saved = await savePrivateFileSmart(bytes, file.name || 'upload');
 
     const doc = await prisma.document.create({
       data: {

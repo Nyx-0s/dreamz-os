@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { bad, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
-import { readPrivateFile } from '@/lib/storage';
+import { readPrivateFileSmart } from '@/lib/storage';
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -27,7 +27,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       }
     }
 
-    const file = readPrivateFile(doc.storageKey);
+    const file = await readPrivateFileSmart(doc.storageKey);
     await prisma.documentAccessLog.create({ data: { documentId: doc.id, userId: user.id, action: 'DOWNLOAD' } });
     await auditLog({ actorId: user.id, action: 'DOWNLOAD_DOCUMENT', entityType: 'Document', entityId: doc.id, summary: `Downloaded document ${doc.title}` });
 

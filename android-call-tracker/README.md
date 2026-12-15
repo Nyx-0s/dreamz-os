@@ -1,31 +1,27 @@
-# Dreamz Call Tracker (Android scaffold)
+# Dreamz Call Tracker (Android source)
 
-This folder is a **source scaffold** for the official-phone Android app that syncs call logs to Dreamz OS.
+This folder is the **Android source project** for the official-phone app that syncs call logs to Dreamz OS.
 
-## Status
-- CRM-side APIs are ready in Dreamz OS (`/api/calls/ingest`, `/api/calls/ingest/recording`, device registration in `/calls`).
-- This Android project is **not compiled in this environment** (no Android SDK/Gradle/Java installed here). Build it in Android Studio.
+## What it does now (source)
+- Settings screen: server URL + device token (saved on device).
+- Manual **Sync now** button.
+- **Periodic background sync** every 15 minutes via WorkManager (after first sync/permission grant).
+- Reads call log: number, contact name (cached), date/time, duration, type.
+- Sends to Dreamz OS: `POST /api/calls/ingest` with `Authorization: Bearer <device-token>`.
+- No call recording (as requested).
 
-## What it should do
-- Runs on company-official Android phone.
-- Reads call log entries (number, contact name if available, date/time, duration, type).
-- Sends new/updated entries to Dreamz OS ingest API with device token.
-- (Optional) upload recordings if device/policy allows. **Auto call recording is restricted on modern Android**; treat as optional and policy-approved.
+## Not done here
+- **No compiled APK in this environment** (no Android SDK/JDK/Gradle installed).
+- No Play Store packaging/signing here.
+- Background sync behavior depends on OEM battery restrictions; test on target devices.
 
-## Build
-1. Open `android-call-tracker/` in Android Studio (Giraffe+).
-2. Set SDK/JDK, Gradle sync.
-3. Update `BuildConfig` / constants: `BASE_URL=https://os.dreamzpower.com`, `DEVICE_TOKEN=<token from Dreamz OS /calls page>`.
-4. Build signed APK / internal distribution.
+## Build APK
+1. Open `android-call-tracker/` in Android Studio.
+2. Let Gradle sync (internet required).
+3. Set server URL/token in app (or BuildConfig defaults).
+4. Build > Build Bundle(s) / APK(s) > Build APK(s).
+5. Install on official phone, grant Call Log/Contacts/Phone permissions.
 
-## Permissions (expected)
-- READ_CALL_LOG
-- READ_PHONE_STATE
-- READ_CONTACTS (for name lookup)
-- POST_NOTIFICATIONS (Android 13+)
-- INTERNET
-
-## Security / policy
-- Install only on official company devices with employee consent/policy.
-- Device token is per-employee device; revoke from Dreamz OS when device changes.
-- Do not use unofficial WhatsApp automation. This is call-log sync only.
+## CRM side (ready)
+- Register device in Dreamz OS `/calls` page -> copy token once.
+- Dashboard/Calls page shows employee name, call count, duration, last/number/contact.

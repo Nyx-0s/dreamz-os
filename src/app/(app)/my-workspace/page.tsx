@@ -6,6 +6,8 @@ export default function MyWorkspacePage() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [leaveForm, setLeaveForm] = useState({ type:'CASUAL', startDate:'', endDate:'', reason:'' });
+  const [breaks, setBreaks] = useState<any[]>([]);
+  const [breakType, setBreakType] = useState('BREAK');
 
   async function load() {
     setErr('');
@@ -13,6 +15,8 @@ export default function MyWorkspacePage() {
     const d = await res.json();
     if (!res.ok) { setErr(d.error || 'Failed to load'); return; }
     setData(d);
+    const b = await fetch('/api/hrms/breaks').then(r=>r.json()).catch(()=>({breaks:[]}));
+    setBreaks(b.breaks || []);
   }
   useEffect(() => { load(); }, []);
 
@@ -37,6 +41,24 @@ export default function MyWorkspacePage() {
     await load();
   }
 
+  async function startBreak() {
+    setErr(''); setMsg('');
+    const res = await fetch('/api/hrms/breaks', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ type: breakType }) });
+    const d = await res.json().catch(()=>({}));
+    if (!res.ok) { setErr(d.error || 'Failed to start break'); return; }
+    setMsg('Break started');
+    await load();
+  }
+
+  async function endBreak(id: string) {
+    setErr(''); setMsg('');
+    const res = await fetch('/api/hrms/breaks/'+id, { method:'PATCH' });
+    const d = await res.json().catch(()=>({}));
+    if (!res.ok) { setErr(d.error || 'Failed to end break'); return; }
+    setMsg('Break ended');
+    await load();
+  }
+
   if (!data && !err) return <div className="text-sm text-slate-500">Loading...</div>;
   const emp = data?.employee;
   return (
@@ -53,6 +75,20 @@ export default function MyWorkspacePage() {
           <div className="card p-5"><div className="text-sm text-slate-500">Department / Role</div><div className="font-semibold mt-1">{emp.department || '-'} / {emp.designation || '-'}</div></div>
           <div className="card p-5"><div className="text-sm text-slate-500">Manager</div><div className="font-semibold mt-1">{emp.manager?.name || '-'}</div></div>
           <div className="card p-5"><div className="text-sm text-slate-500">Status</div><div className="font-semibold mt-1">{emp.status}</div></div>
+        </div>
+
+        <div className="card p-5">
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+            <div><h2 className="font-semibold">Breaks</h2><p className="text-xs text-slate-500">Start/end your break (logged).</p></div>
+            <div className="flex gap-2 items-center">
+              <select className="passport-input" value={breakType} onChange={e=>setBreakType(e.target.value)}><option value="BREAK">Break</option><option value="LUNCH">Lunch</option><option value="PERSONAL">Personal</option></select>
+              <button className="passport-btn" onClick={startBreak}>Start break</button>
+            </div>
+          </div>
+          <div className="overflow-x-auto"><table className="table"><thead><tr><th>Type</th><th>Started</th><th>Ended</th><th>Duration</th><th>Action</th></tr></thead><tbody>
+            {breaks.map((b:any)=>{ const mins = b.endedAt ? Math.round((new Date(b.endedAt).getTime()-new Date(b.startedAt).getTime())/60000) : null; return <tr key={b.id}><td>{b.type}</td><td>{new Date(b.startedAt).toLocaleString()}</td><td>{b.endedAt ? new Date(b.endedAt).toLocaleString() : <span className="text-amber-700 font-medium">Active</span>}</td><td>{mins!=null ? `${mins} min` : '-'}</td><td>{!b.endedAt && <button className="underline text-[#7a1f2d] text-xs" onClick={()=>endBreak(b.id)}>End break</button>}</td></tr>; })}
+            {breaks.length===0 && <tr><td colSpan={5} className="text-slate-500 py-4">No breaks logged.</td></tr>}
+          </tbody></table></div>
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">

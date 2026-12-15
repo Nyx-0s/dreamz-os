@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { savePrivateFileAsync as saveDriveAware, readPrivateFileAsync as readDriveAware } from './drive-storage';
 
 const ROOT = path.join(process.cwd(), process.env.LOCAL_STORAGE_PATH || '.data/uploads');
 
@@ -19,4 +20,12 @@ export function readPrivateFile(storageKey: string) {
   ensureStorage();
   const full = path.join(ROOT, path.basename(storageKey));
   return { fullPath: full, buffer: fs.readFileSync(full) };
+}
+
+// Drive-aware async versions (used when GOOGLE_DRIVE_MODE=enabled + credentials configured)
+export async function savePrivateFileSmart(buffer: Buffer, originalName: string) {
+  return saveDriveAware(buffer, originalName);
+}
+export async function readPrivateFileSmart(storageKey: string) {
+  return readDriveAware(storageKey);
 }
