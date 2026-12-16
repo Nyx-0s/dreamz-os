@@ -1,10 +1,11 @@
 import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, hasPermission, isManagerRole } from '@/lib/rbac';
 
 export async function GET() {
   try {
-    await requirePermission('reports.*');
+    const user = await requirePermission('reports.*');
+    const canFinance = hasPermission(user, 'finance.*') || isManagerRole(user);
     const now = new Date();
     const [leadsTotal, leadsConverted, leadsByStatus, leadsByVertical, casesOpen, casesByVertical, paymentsReceived, refunds, charges, attendance, employees, tasksOverdue, recentActivity, counsellorStats] = await Promise.all([
       prisma.lead.count({ where: { deletedAt: null } }),
@@ -31,7 +32,7 @@ export async function GET() {
       report: {
         leads: { total: leadsTotal, converted: leadsConverted, conversionRate, byStatus: leadsByStatus, byVertical: leadsByVertical },
         cases: { open: casesOpen, byVerticalStatus: casesByVertical },
-        finance: { received: Number(paymentsReceived._sum.amount || 0), refunded: Number(refunds._sum.amount || 0), totalCharged, outstanding, net: Number(paymentsReceived._sum.amount || 0) - Number(refunds._sum.amount || 0) },
+        finance: canFinance ? { received: Number(paymentsReceived._sum.amount || 0), refunded: Number(refunds._sum.amount || 0), totalCharged, outstanding, net: Number(paymentsReceived._sum.amount || 0) - Number(refunds._sum.amount || 0) } : { restricted: true },
         hr: { activeEmployees: employees, attendanceByStatus: attendance },
         operations: { overdueTasks: tasksOverdue },
         counsellors: counsellorStats.map(u => ({ id: u.id, name: u.name, roles: u.roles.map(r=>r.role.name), leads: u._count.ownedLeads, cases: u._count.ownedCases, interactions: u._count.interactions })),

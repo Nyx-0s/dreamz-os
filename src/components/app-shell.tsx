@@ -2,18 +2,21 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Tilt3D } from '@/components/tilt-3d';
 import { BackgroundScene } from '@/components/background-scene';
 import { PageFlip } from '@/components/page-flip';
+import { GlobalSearch } from '@/components/global-search';
 
 const nav = [
   { href: '/dashboard', label: 'Dashboard', short: 'HQ' },
+  { href: '/workspace', label: 'Workspace', short: 'WRK' },
   { href: '/my-workspace', label: 'My Workspace', short: 'ME' },
   { href: '/leads', label: 'CRM', short: 'CRM' },
   { href: '/dedupe', label: 'Dedupe', short: 'DUP' },
   { href: '/calls', label: 'Calls', short: 'CAL' },
   { href: '/messages', label: 'Messages', short: 'MSG' },
+  { href: '/notifications', label: 'Notifications', short: 'NTF' },
   { href: '/reports', label: 'Reports', short: 'RPT' },
   { href: '/pipelines', label: 'Pipelines', short: 'PIPE' },
   { href: '/immigration', label: 'Immigration', short: 'IMM' },
@@ -25,13 +28,18 @@ const nav = [
   { href: '/hrms', label: 'HRMS', short: 'HR' },
   { href: '/finance', label: 'Finance', short: 'FIN' },
   { href: '/documents', label: 'Documents', short: 'DOC' },
+  { href: '/audit', label: 'Audit Explorer', short: 'AUD' },
   { href: '/settings', label: 'Settings', short: 'SET' },
 ];
 
 export function AppShell({ children, user }: { children: React.ReactNode; user: { name?: string | null; email?: string | null; roles?: string[] } }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
   const active = nav.find((n) => pathname === n.href || pathname.startsWith(n.href + '/')) || nav[0];
+  useEffect(() => {
+    fetch('/api/notifications?unread=1').then(r=>r.json()).then(d=>setUnread(Number(d.unreadCount||0))).catch(()=>{});
+  }, [pathname]);
   return (
     <div className="min-h-screen bg-[#0c1220] p-3 md:p-6 flex items-center justify-center relative overflow-hidden">
       <BackgroundScene />
@@ -82,7 +90,14 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
                   <div className="passport-micro">DREAMZ OS / OFFICIAL RECORD</div>
                   <div className="passport-page-title">{active.label}</div>
                 </div>
-                <div className="passport-page-no">PAGE {String(nav.findIndex(n=>n.href===active.href)+1).padStart(2,'0')}</div>
+                <div className="flex items-center gap-3">
+                  <GlobalSearch />
+                  <Link href="/notifications" className="relative passport-search-btn" title="Notifications">
+                    <span>🔔</span><span className="hidden md:inline">Alerts</span>
+                    {unread > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#7a1f2d] text-white text-[10px] leading-[18px] text-center">{unread > 99 ? '99+' : unread}</span>}
+                  </Link>
+                  <div className="passport-page-no">PAGE {String(nav.findIndex(n=>n.href===active.href)+1).padStart(2,'0')}</div>
+                </div>
               </div>
               <div className="passport-watermark">DREAMZ POWER</div>
               <PageFlip />

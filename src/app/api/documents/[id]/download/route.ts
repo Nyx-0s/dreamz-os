@@ -11,16 +11,28 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const doc = await prisma.document.findUnique({ where: { id: params.id }, include: { links: true } });
     if (!doc || doc.deletedAt) return bad('Document not found', 404);
 
-    // sensitive docs require manager/admin or explicit document permission (basic policy)
+    const { isManagerRole, assertRecordAccess } = await import('@/lib/rbac');
+    const manager = isManagerRole(user);
+    const isUploader = doc.uploadedById === user.id;
+
+    // sensitive docs require manager/admin or explicit document permission
     if (doc.sensitivity === 'SENSITIVE') {
-      const allowed = user.roles.some(r => ['Super Admin','MD','Operations Manager','HR Manager','Department Head','Finance'].includes(r)) || user.permissions.includes('documents.sensitive');
+      const allowed = manager || user.permissions.includes('documents.sensitive') || isUploader;
       if (!allowed) return bad('Forbidden - sensitive document', 403);
     }
 
-    // if linked to cases, enforce case ownership/access
-    const caseLinks = (doc.links || []).filter((l:any) => l.caseId);
-    if (caseLinks.length > 0) {
-      const { assertRecordAccess } = await import('@/lib/rbac');
+    // access control: manager/uploader ok; otherwise require linked-case ownership access
+    if (!manager && !isUploader) {
+      const caseLinks = (doc.links || []).filter((l:any) => l.caseId);
+      if (caseLinks.length === 0) return bad('Forbidden', 403);
+      for (const link of caseLinks) {
+        const c = await prisma.caseRecord.findUnique({ where: { id: link.caseId! } });
+        if (!c) return bad('Forbidden', 403);
+        assertRecordAccess(user, c.ownerId); // throws 403 if not owner/manager
+      }
+    } else if (!manager) {
+      // uploader non-manager: still enforce case access if linked to a case
+      const caseLinks = (doc.links || []).filter((l:any) => l.caseId);
       for (const link of caseLinks) {
         const c = await prisma.caseRecord.findUnique({ where: { id: link.caseId! } });
         if (c) assertRecordAccess(user, c.ownerId);

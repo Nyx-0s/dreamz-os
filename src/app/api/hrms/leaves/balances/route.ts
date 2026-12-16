@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
 
 const DEFAULTS: Record<string, number> = { CASUAL: 12, SICK: 10, EARNED: 15, UNPAID: 365 };
 function daysBetween(start: Date, end: Date) {
@@ -11,11 +11,15 @@ function daysBetween(start: Date, end: Date) {
 
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission('hrms.*');
+    const user = await requirePermission('hrms.*');
     const { searchParams } = new URL(req.url);
-    const employeeId = searchParams.get('employeeId') || undefined;
+    let employeeId = searchParams.get('employeeId') || undefined;
     const year = Number(searchParams.get('year') || new Date().getFullYear());
     if (!employeeId) return bad('employeeId is required');
+    if (!isManagerRole(user)) {
+      const selfEmp = await prisma.employee.findFirst({ where: { userId: user.id } });
+      if (!selfEmp || selfEmp.id !== employeeId) return bad('Forbidden', 403);
+    }
 
     const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
     if (!employee) return bad('Employee not found', 404);

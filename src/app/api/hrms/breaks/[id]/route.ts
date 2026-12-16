@@ -3,10 +3,16 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, hasPermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 export async function PATCH(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requireUser();
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(_req);
+    const rl = await checkRateLimit({ key: rateLimitKey(_req, `break-end:${user.id}`), limit: 60, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
+
     const row = await (prisma as any).breakRecord.findUnique({ where: { id: params.id } });
     if (!row) return bad('Not found', 404);
     const emp = await prisma.employee.findFirst({ where: { userId: user.id, deletedAt: null }, select:{id:true} });

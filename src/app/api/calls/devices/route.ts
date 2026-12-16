@@ -5,6 +5,7 @@ import { ok, bad, handleApiError } from '@/lib/api';
 import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { generateDeviceToken } from '@/lib/call-device-auth';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 const createSchema = z.object({
   employeeId: z.string().min(1),
@@ -38,10 +39,17 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('calls.manage').catch(async () => await requirePermission('calls.*'));
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json();
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const data = parsed.data;
+    // non-manager may only register a device for their own linked employee
+    if (!isManagerRole(user) && !user.roles.includes('HR Manager') && !user.roles.includes('Super Admin')) {
+      const self = await prisma.employee.findFirst({ where: { userId: user.id, deletedAt: null }, select: { id: true } });
+      if (!self || self.id !== data.employeeId) return bad('Forbidden', 403);
+    }
     const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, deletedAt: null }, select: { id: true, firstName: true, lastName: true } });
     if (!employee) return bad('Employee not found', 404);
 

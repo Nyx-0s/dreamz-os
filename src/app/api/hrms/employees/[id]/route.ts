@@ -14,8 +14,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const before = await prisma.employee.findUnique({ where: { id: params.id } });
     if (!before) return bad('Not found', 404);
-    const employee = await prisma.employee.update({ where: { id: params.id }, data: parsed.data });
-    await auditLog({ actorId: user.id, action: 'UPDATE', entityType: 'Employee', entityId: employee.id, summary: `Updated employee ${employee.firstName}`, before, after: parsed.data });
+    const employee = await prisma.employee.update({ where: { id: params.id }, data: parsed.data, select: { id:true,userId:true,employeeCode:true,firstName:true,lastName:true,email:true,phone:true,department:true,designation:true,managerId:true,orgUnitId:true,joinDate:true,status:true,createdAt:true,updatedAt:true } });
+    await auditLog({ actorId: user.id, action: 'UPDATE', entityType: 'Employee', entityId: employee.id, summary: `Updated employee ${employee.firstName}`, before: { id: before.id, status: before.status, department: before.department }, after: parsed.data });
     return ok({ employee });
   } catch (e) { return handleApiError(e); }
 }

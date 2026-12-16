@@ -3,10 +3,13 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('finance.*');
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `receipt:${user.id}`), limit: 30, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
     const payment = await prisma.payment.findUnique({ where: { id: params.id }, include: { allocations: { include: { charge: true } } } });
     if (!payment) return bad('Payment not found', 404);
     const receipt = { receiptNo: `RCP-${payment.id.slice(0,8).toUpperCase()}`, paymentId: payment.id, amount: payment.amount, currency: payment.currency, mode: payment.mode, status: payment.status, reference: payment.reference, receivedAt: payment.receivedAt, allocations: payment.allocations };

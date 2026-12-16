@@ -17,7 +17,10 @@ describe('security guardrails', () => {
     const apiDir = path.join(process.cwd(), 'src/app/api');
     const routes = walk(apiDir).filter(f => f.endsWith('route.ts'));
     const missing: string[] = [];
+    const allowPublic = new Set(['src/app/api/health/route.ts']); // safe diagnostics only
     for (const f of routes) {
+      const rel = path.relative(process.cwd(), f).replace(/\\/g, '/');
+      if (allowPublic.has(rel)) continue;
       const s = fs.readFileSync(f, 'utf8');
       if (f.includes(path.sep + 'auth' + path.sep + '[...nextauth]' + path.sep + 'route.ts')) continue;
       // Meta webhooks cannot log in; they are protected by X-Hub-Signature-256 verification instead.
@@ -26,7 +29,7 @@ describe('security guardrails', () => {
         continue;
       }
       const hasGuard = s.includes('requirePermission(') || s.includes('requireUser(') || s.includes('getSessionUser(') || s.includes('authenticateDevice(');
-      if (!hasGuard) missing.push(path.relative(process.cwd(), f));
+      if (!hasGuard) missing.push(rel);
     }
     expect(missing).toEqual([]);
   });

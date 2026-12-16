@@ -18,10 +18,21 @@ const schema = z.object({
 
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission('crm.*');
+    const user = await requirePermission('crm.*');
     const { searchParams } = new URL(req.url);
     const caseId = searchParams.get('caseId') || undefined;
-    const appointments = await prisma.appointment.findMany({ where: { ...(caseId ? { caseId } : {}) }, orderBy: { startsAt: 'desc' }, take: 200 });
+    const where: any = { ...(caseId ? { caseId } : {}) };
+    // Non-managers only see appointments linked to cases they own / unlinked ones they created context is unavailable; restrict to owned cases.
+    const { isManagerRole } = await import('@/lib/rbac');
+    if (!isManagerRole(user)) {
+      where.OR = [{ case: { ownerId: user.id } }, { caseId: null, person: { leads: { some: { ownerId: user.id } } } }];
+    }
+    if (caseId) {
+      const c = await prisma.caseRecord.findUnique({ where: { id: caseId } });
+      if (!c) return bad('Case not found', 404);
+      assertRecordAccess(user, c.ownerId);
+    }
+    const appointments = await prisma.appointment.findMany({ where, orderBy: { startsAt: 'desc' }, take: 200 });
     return ok({ appointments });
   } catch (e) { return handleApiError(e); }
 }
@@ -29,6 +40,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('crm.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());

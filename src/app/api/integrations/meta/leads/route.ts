@@ -3,10 +3,12 @@ import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 // Meta (Facebook/Instagram) Lead Ads webhook.
 // GET  -> webhook verification handshake (hub.verify_token / hub.challenge)
-// POST -> leadgen events. Signature verified with META_APP_SECRET when set.
+// POST -> leadgen events. Signature verified with META_APP_SECRET when configured.
+// Fails closed: if META_APP_SECRET is missing, reject unless META_ALLOW_UNSIGNED_WEBHOOK=true (explicit non-prod opt-in).
 // Field values come from the webhook payload when present; otherwise they are
 // fetched from the Graph API using META_PAGE_ACCESS_TOKEN (credential-gated).
 
@@ -15,12 +17,16 @@ const SOURCE_NAME = 'Meta Ads';
 
 function verifySignature(rawBody: string, header: string | null) {
   const secret = process.env.META_APP_SECRET;
-  if (!secret) return true; // not configured: accepted, but warned in diagnostics
+  if (!secret) {
+    const allowUnsigned = process.env.META_ALLOW_UNSIGNED_WEBHOOK === 'true' && process.env.NODE_ENV !== 'production';
+    return allowUnsigned;
+  }
   if (!header || !header.startsWith('sha256=')) return false;
   const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   const a = Buffer.from(expected);
   const b = Buffer.from(header);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 async function fetchLeadFromGraph(leadgenId: string): Promise<Record<string, any> | null> {
@@ -48,6 +54,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = await checkRateLimit({ key: rateLimitKey(req, 'meta-webhook'), limit: 120, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
+
     const raw = await req.text();
     if (!verifySignature(raw, req.headers.get('x-hub-signature-256'))) return bad('Invalid signature', 401);
     const payload = JSON.parse(raw || '{}');
@@ -61,7 +70,8 @@ export async function POST(req: NextRequest) {
     for (const v of changes) {
       const leadgenId = String(v.leadgen_id || '');
       if (!leadgenId) { failed++; continue; }
-      const already = await prisma.lead.findFirst({ where: { externalRef: `meta:${leadgenId}` } });
+      const externalRef = `meta:${leadgenId}`;
+      const already = await prisma.lead.findFirst({ where: { externalRef } });
       if (already) { duplicates++; continue; }
 
       try {
@@ -90,6 +100,7 @@ export async function POST(req: NextRequest) {
           person = await prisma.person.create({ data: { firstName: firstName || 'Meta', lastName: rest.join(' ') || null, phone: phone || null, email: email || null } });
         }
 
+        // DB-enforced idempotency: unique externalRef (Lead.externalRef @unique). Handle race as duplicate.
         const lead = await prisma.lead.create({
           data: {
             personId: person.id,
@@ -99,12 +110,14 @@ export async function POST(req: NextRequest) {
             status: 'NEW',
             interestedService: fields.interested_service || fields.course || fields.service || null,
             notes: `Meta lead form${v.form_id ? ` ${v.form_id}` : ''} (leadgen ${leadgenId})`,
-            externalRef: `meta:${leadgenId}`,
+            externalRef,
           },
         });
         await auditLog({ actorId: null, action: 'CREATE', entityType: 'Lead', entityId: lead.id, summary: `Meta lead ingested (${leadgenId})`, after: { source: SOURCE_NAME, campaign: campaign?.name || null } });
         created++;
-      } catch (err) {
+      } catch (err: any) {
+        // Prisma unique constraint violation => idempotent duplicate
+        if (err?.code === 'P2002') { duplicates++; continue; }
         console.error('[meta-leads] failed', leadgenId, err);
         failed++;
       }

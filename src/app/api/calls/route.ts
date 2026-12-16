@@ -94,15 +94,21 @@ const createSchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('calls.manage').catch(async () => await requirePermission('calls.*'));
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json();
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const d = parsed.data;
     let employeeId = d.employeeId;
+    const self = await prisma.employee.findFirst({ where: { userId: user.id, deletedAt: null }, select: { id: true } });
     if (!employeeId) {
-      const self = await prisma.employee.findFirst({ where: { userId: user.id, deletedAt: null }, select: { id: true } });
       if (!self) return bad('employeeId is required (no linked employee for current user)');
       employeeId = self.id;
+    }
+    // non-manager can only create logs for own linked employee
+    if (!isManagerRole(user) && !user.roles.includes('HR Manager') && !user.roles.includes('Super Admin')) {
+      if (!self || employeeId !== self.id) return bad('Forbidden', 403);
     }
     const emp = await prisma.employee.findFirst({ where: { id: employeeId, deletedAt: null }, select: { id: true } });
     if (!emp) return bad('Employee not found', 404);

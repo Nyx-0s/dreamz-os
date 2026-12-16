@@ -16,6 +16,8 @@ const schema = z.object({
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('crm.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());

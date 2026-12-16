@@ -15,6 +15,8 @@ function daysBetween(start: Date, end: Date) {
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('hrms.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const before = await prisma.leaveRequest.findUnique({ where: { id: params.id }, include: { employee: true } });

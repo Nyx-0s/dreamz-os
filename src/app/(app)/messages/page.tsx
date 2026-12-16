@@ -14,7 +14,7 @@ export default function MessagesPage() {
   async function load() {
     const [m,u] = await Promise.all([
       fetch('/api/messages?box='+box).then(r=>r.json()).catch(()=>({messages:[]})),
-      fetch('/api/users').then(r=>r.json()).catch(()=>({users:[]})),
+      fetch('/api/users/options').then(r=>r.json()).catch(()=>({users:[]})),
     ]);
     setMessages(m.messages||[]); setUsers(u.users||[]);
   }

@@ -10,6 +10,8 @@ const schema = z.object({ toStageId: z.string().min(1), reason: z.string().optio
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('crm.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());

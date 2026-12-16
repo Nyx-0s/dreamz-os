@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, hasPermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 const startSchema = z.object({ type: z.enum(['BREAK','LUNCH','PERSONAL']).default('BREAK'), notes: z.string().max(500).optional() });
 
@@ -26,6 +27,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser();
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `breaks:${user.id}`), limit: 30, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
     const body = await req.json().catch(()=>({}));
     const parsed = startSchema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());

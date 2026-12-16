@@ -228,7 +228,7 @@ model Lead {
   notes             String?
   nextFollowUpAt    DateTime?
   convertedAt       DateTime?
-  externalRef       String?
+  externalRef       String?           @unique
   interactions      Interaction[]
   tasks             Task[]
   cases             CaseRecord[]
@@ -238,7 +238,6 @@ model Lead {
 
   @@index([vertical, status])
   @@index([ownerId])
-  @@index([externalRef])
 }
 
 model Interaction {

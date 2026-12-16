@@ -913,3 +913,8 @@ body { background-color: #0c1220; }
 .passport-title { letter-spacing:0.38em; }
 .page-flip-corner { width: 230px !important; height: 230px !important; }
 .page-flip-moving-shadow { background: linear-gradient(90deg, rgba(8,12,24,0.46) 0%, rgba(8,12,24,0.20) 10%, rgba(8,12,24,0.06) 30%, transparent 48%) !important; }
+
+.passport-search-btn{display:inline-flex;align-items:center;gap:.5rem;padding:.45rem .75rem;border:1px solid #cfc6ae;background:#f7f3e8;color:#3a372f;border-radius:999px;font-size:12px;cursor:pointer}
+.passport-search-btn:hover{background:#efe7d2}
+.passport-kbd{font-size:10px;color:#6b6658;border:1px solid #d8d0bf;border-bottom-width:2px;padding:1px 6px;border-radius:6px;background:#fff}
+@media (max-width:640px){.passport-search-btn .passport-kbd{display:none}}

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { savePrivateFileSmart } from '@/lib/storage';
 
 const ALLOWED = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
@@ -11,6 +12,10 @@ const MAX_BYTES = 10 * 1024 * 1024; // 10MB
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('documents.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `upload:${user.id}`), limit: 20, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
     const form = await req.formData();
     const file = form.get('file');
     const title = String(form.get('title') || '');

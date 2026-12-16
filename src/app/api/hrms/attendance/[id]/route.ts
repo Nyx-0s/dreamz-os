@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ status: z.enum(['PRESENT','ABSENT','LATE','HALF_DAY','LEAVE']).optional(), remarks: z.string().optional(), date: z.string().optional() });
@@ -10,6 +10,7 @@ const schema = z.object({ status: z.enum(['PRESENT','ABSENT','LATE','HALF_DAY','
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('hrms.*');
+    if (!isManagerRole(user)) return bad('Only HR managers/admins can correct attendance records', 403);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());

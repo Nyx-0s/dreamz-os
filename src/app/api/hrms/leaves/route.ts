@@ -8,20 +8,29 @@ import { auditLog } from '@/lib/audit';
 const schema = z.object({ employeeId: z.string().min(1), type: z.string().min(1), startDate: z.string().min(1), endDate: z.string().min(1), reason: z.string().optional() });
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission('hrms.*');
+    const user = await requirePermission('hrms.*');
     const { searchParams } = new URL(req.url);
     const employeeId = searchParams.get('employeeId') || undefined;
     const status = searchParams.get('status') || undefined;
     const where: any = {};
     if (employeeId) where.employeeId = employeeId;
     if (status) where.status = status;
-    const leaves = await prisma.leaveRequest.findMany({ where, orderBy: { createdAt: 'desc' }, include: { employee: true }, take: 200 });
+    // department/self scope: non-manager HR users see only own linked employee records
+    const { isManagerRole } = await import('@/lib/rbac');
+    if (!isManagerRole(user)) {
+      const selfEmp = await prisma.employee.findFirst({ where: { userId: user.id } });
+      if (!selfEmp) return ok({ leaves: [] });
+      where.employeeId = selfEmp.id;
+    }
+    const leaves = await prisma.leaveRequest.findMany({ where, orderBy: { createdAt: 'desc' }, include: { employee: { select: { id:true, firstName:true, lastName:true, department:true, designation:true, userId:true, managerId:true } } }, take: 200 });
     return ok({ leaves });
   } catch (e) { return handleApiError(e); }
 }
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser();
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const d = parsed.data;

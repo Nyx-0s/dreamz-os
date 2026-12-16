@@ -1,10 +1,19 @@
 import { prisma } from '@/lib/prisma';
-import { ok, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { ok, bad, handleApiError } from '@/lib/api';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    await requirePermission('finance.*');
+    const user = await requirePermission('finance.*');
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `finance-reports:${user.id}`), limit: 30, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
+    if (!isManagerRole(user)) {
+      // non-manager finance users get limited summary only
+      const payments = await prisma.payment.findMany({ where: { status: 'RECEIVED' }, select: { amount: true } });
+      const totalReceived = payments.reduce((s,p)=>s+Number(p.amount),0);
+      return ok({ report: { totalReceived, restricted: true } });
+    }
     const [charges, payments] = await Promise.all([
       prisma.charge.findMany({ include: { allocations: { include: { payment: true } } } }),
       prisma.payment.findMany(),

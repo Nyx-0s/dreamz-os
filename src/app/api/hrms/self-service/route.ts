@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
       attendance,
       leaves,
       payslips: payslips.map(i => ({ id: i.id, payslipNo: `PS-${i.id.slice(0,8).toUpperCase()}`, periodStart: i.payrollRun.periodStart, periodEnd: i.payrollRun.periodEnd, grossAmount: i.grossAmount, deductions: i.deductions, netAmount: i.netAmount, status: i.status, payments: i.payments })),
-      documents: docs,
+      documents: docs.map((d:any)=>({ id:d.id, type:d.type, title:d.title, fileName:d.fileName, createdAt:d.createdAt, sensitivity:d.sensitivity })),
       policies: policies.map(p => ({ id: p.id, title: p.title, version: p.version, acknowledged: p.acknowledgements.length > 0, acknowledgedAt: p.acknowledgements[0]?.acknowledgedAt || null })),
     });
   } catch (e) { return handleApiError(e); }

@@ -10,11 +10,24 @@ const schema = z.object({ firstName: z.string().min(1), lastName: z.string().opt
 export async function GET() {
   try {
     // allow HRMS or academy to read employees for teacher assignment
-    const { getSessionUser, hasPermission } = await import('@/lib/rbac');
+    const { getSessionUser, hasPermission, isManagerRole } = await import('@/lib/rbac');
     const user = await getSessionUser();
     if (!user) throw new Error('UNAUTHORIZED');
     if (!hasPermission(user, 'hrms.*') && !hasPermission(user, 'academy.*')) throw new Error('FORBIDDEN');
-    const employees = await prisma.employee.findMany({ where: { deletedAt: null }, orderBy: { createdAt: 'desc' }, take: 200 });
+    const sensitive = isManagerRole(user) && hasPermission(user, 'hrms.*');
+    const employees = await prisma.employee.findMany({
+      where: { deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: {
+        id: true, userId: true, employeeCode: true, firstName: true, lastName: true, email: true, phone: true,
+        department: true, designation: true, managerId: true, orgUnitId: true, joinDate: true, status: true,
+        createdAt: true, updatedAt: true,
+        // sensitive fields only for HR managers/admins
+        salaryAmount: sensitive,
+        bankAccountMasked: sensitive,
+      },
+    });
     return ok({ employees });
   }
   catch (e) { return handleApiError(e); }

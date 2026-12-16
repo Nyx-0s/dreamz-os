@@ -2,18 +2,30 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ employeeId: z.string().min(1), date: z.string().min(1), status: z.enum(['PRESENT','ABSENT','LATE','HALF_DAY','LEAVE']), remarks: z.string().optional() });
 
 export async function GET() {
-  try { await requirePermission('hrms.*'); const records = await prisma.attendanceRecord.findMany({ where: { employeeId: { not: null } }, orderBy: { date: 'desc' }, take: 200, include: { employee: true } }); return ok({ records }); }
-  catch (e) { return handleApiError(e); }
+  try {
+    const user = await requirePermission('hrms.*');
+    const where: any = { employeeId: { not: null } };
+    if (!isManagerRole(user)) {
+      const selfEmp = await prisma.employee.findFirst({ where: { userId: user.id } });
+      if (!selfEmp) return ok({ records: [] });
+      where.employeeId = selfEmp.id;
+    }
+    const records = await prisma.attendanceRecord.findMany({ where, orderBy: { date: 'desc' }, take: 200, include: { employee: { select: { id:true, firstName:true, lastName:true, department:true, designation:true, userId:true } } } });
+    return ok({ records });
+  } catch (e) { return handleApiError(e); }
 }
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('hrms.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
+    if (!isManagerRole(user)) return bad('Only HR managers/admins can mark attendance', 403);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const d = parsed.data;

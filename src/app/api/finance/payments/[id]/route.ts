@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ status: z.enum(['PENDING','RECEIVED','FAILED','REFUNDED']), reference: z.string().optional(), notes: z.string().optional() });
@@ -10,10 +10,16 @@ const schema = z.object({ status: z.enum(['PENDING','RECEIVED','FAILED','REFUNDE
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('finance.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const before = await prisma.payment.findUnique({ where: { id: params.id }, include: { allocations: true } });
     if (!before) return bad('Payment not found', 404);
+    // Refund approval / financial status changes are manager-controlled.
+    if (['REFUNDED','RECEIVED','FAILED'].includes(parsed.data.status) && parsed.data.status !== before.status) {
+      if (!isManagerRole(user)) return bad('Only finance managers/admins can approve or finalize payment status changes', 403);
+    }
     const payment = await prisma.$transaction(async (tx) => {
       const pmt = await tx.payment.update({ where: { id: params.id }, data: { status: parsed.data.status, reference: parsed.data.reference ?? before.reference, notes: parsed.data.notes ?? before.notes } });
       // recalc charge statuses for linked allocations based on RECEIVED payments only

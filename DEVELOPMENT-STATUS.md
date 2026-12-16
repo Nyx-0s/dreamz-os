@@ -170,3 +170,50 @@ pm run build pass.
 - Tests: `src/lib/calls.integration.test.ts` (real DB) covers device-token ingest, idempotent update, bad-token reject, manager list, permission deny, missing-recording 404. Cleanup only test-created rows.
 - Verification (this slice): `npx tsc --noEmit` pass; `npm test` = 5 files passed, 87 tests passed (includes 6 call-tracking integration tests); `npm run build` pass (includes /calls and /api/calls/* routes).
 - **External dependency (not faked):** the Android APK itself (call-log/recording capture + background sync + Android permissions) is NOT built in this Next.js repo. CRM-side contract is ready; APK must be built as a separate Android project and configured with the issued device token + server URL.
+
+## 2026-12-16 - Phase 2 security hardening + AI foundation (additive)
+- **Security fixes (code):** Meta webhook signature verification now fails closed when META_APP_SECRET is missing (explicit non-prod opt-in only via META_ALLOW_UNSIGNED_WEBHOOK=true); added basic in-memory rate limiting for Meta webhook and NextAuth auth handler (src/lib/rate-limit.ts). Added DB-enforced idempotency for Meta lead ingestion by making Lead.externalRef unique (additive migration 20261216090000_lead_external_ref_unique) and handling Prisma P2002 duplicate races.
+- **RBAC hardening:** /api/users restricted to manager/admin with settings.*/dmin.* (no general CRM directory exposure); audited read. Documents list already scoped for non-managers (reviewed). Further HRMS/finance/reports per-record/department scoping remains required.
+- **AI foundation (modular, no architecture rewrite):** added src/modules/ai/{schemas,security,services,providers} and GET /api/ai/lead-intelligence (permission-scoped crm.*, ownership-scoped lead reads, Zod validation, audit logging). Deterministic baseline dreamz-lead-baseline@2026-12-16.v1 returns score/conversion probability/priority/reasons/recommended next action + source-quality summary. No direct DB access exposed externally; no autonomous consequential actions.
+- **Training workspace (separate):** created i-training/README.md (+ data/features/pipelines/models dirs) with PII/redaction/Kaggle TPU guidance.
+- **Docs:** added docs/AI-ARCHITECTURE.md, docs/AI-SECURITY-REQUIREMENTS.md, docs/LEAD-INTELLIGENCE-PLAN.md; updated SECURITY.md.
+- **Verification:** 
+px tsc --noEmit pass; 
+pm test pass (5 files, 87 tests, 0 failed); 
+pm run build pass.
+- **Not completed / blockers:** migration 20261216090000_lead_external_ref_unique created but not applied in this audit run (Prisma migrate status could not reach DB via CLI here; DB-backed tests did pass). Needs 
+px prisma migrate deploy on target/active DB when confirmed. Broader per-route RBAC/department scoping, shared-store rate limiting, Playwright execution, live Meta/WhatsApp/SMTP/Drive/deploy verification remain external/incomplete.
+
+## 2026-12-16 - Phase 2B hardening slice (partial, DB unavailable)
+- **Priority 1 (blocked):** attempted DB connectivity/duplicate check and migration-status verification; Docker/Postgres unavailable (localhost:5432 unreachable, Docker engine pipe not found). No migration applied, no DB reset/changes. Migration 20261216090000_lead_external_ref_unique remains pending apply after backup+duplicate check.
+- **Priority 2 (partial):** added minimal scoped user-picker endpoint GET /api/users/options (authenticated, id+name only) and switched leads/messages UI to it; kept /api/users admin/manager-restricted. Documents/finance/HRMS/reports full record+department scoping still incomplete.
+- **Priority 3 (partial):** upgraded rate limiter to async shared Redis-compatible adapter (UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN when configured) with in-memory fallback/fail-safe; auth + Meta webhook use it.
+- **Verification:** 
+px tsc --noEmit pass; 
+px vitest run src/lib/crypto.test.ts src/lib/rbac.test.ts src/lib/security.test.ts pass (3 files, 15 tests). DB-backed integration tests (pi-rbac.integration.test.ts, calls.integration.test.ts) and 
+pm run build not rerun in this slice after last edits except prior build/tsc in session; DB tests blocked by unavailable Postgres.
+- **External blockers:** Docker/Postgres down, VPS/DNS/hosting creds, Meta/WhatsApp/SMTP/Drive live creds, Playwright browser install/Android build.
+
+## 2026-12-16 - Phase 2C premium slice (independent, additive)
+- **Global Search (B, partial-complete):** added permission-aware GET /api/search?q= (scoped leads/cases/tasks/employees/documents; no cross-scope leaks; min 2 chars; capped results) and GlobalSearch client (Ctrl+K, grouped results, keyboard nav, loading/empty/error states, direct navigation). Integrated into app shell header.
+- **Notification Center (F, partial-complete):** added GET/PATCH /api/notifications (user-scoped, unread count, mark read/all read) and /notifications page (unread/read UI, refresh, mark-all-read). Added nav item + unread badge in shell.
+- **Nav/UI:** added Notifications bookmark, Alerts button with unread count; kept existing passport layout/mobile behavior intact.
+- **Verification:** 
+pm run build PASS; 
+px tsc --noEmit PASS (after build). DB-backed tests not rerun (Postgres/Docker unavailable).
+- **Not done in this slice:** Executive Command Center enhancements beyond existing dashboard, Smart Productivity Center, premium lead bulk actions/saved views/tags, Workflow Automation UI expansion beyond existing page, Reports/Export Center filters, Audit & Activity Explorer, full performance audit/indexes, Playwright execution.
+
+## 2026-12-16 - Phase 2E slice (additive)
+- **Smart Productivity Center:** added /workspace page (tasks, overdue/upcoming, today's follow-ups, assigned leads, recent notifications, quick task create, mark task done, mark notification read, personal activity summary via existing APIs). Added nav bookmark.
+- **Verification:** 
+pm run build PASS.
+- **Still pending (not claimed):** bulk lead assignment/status APIs+UI, lead tags/saved views/duplicate warnings/follow-up scheduling UI, reports date/dept/employee filters + CSV exports parity, full role-specific dashboard scoping, remaining RBAC audit across HRMS/Finance/People/Documents/Cases/Leads/Users/exports with targeted DB-backed tests, Playwright. DB still unavailable.
+
+## 2026-12-16 - Phase 3 fortress slice (additive)
+- Hardened sensitive responses: HRMS employees list no longer returns encrypted bank fields; salary/bank masked only for HR manager/admin scope. People API excludes encrypted passport/national ID fields.
+- Dashboard hides collections from non-finance/non-manager sessions.
+- Added baseline security headers in 
+ext.config.js (nosniff, referrer policy, frame sameorigin, permissions policy, DNS prefetch off). CSP/HSTS deferred pending compatibility/HTTPS verification.
+- Verification: 
+pm run build PASS.
+- Blocked: DB-backed authz tests, migration apply, Redis prod config, backup/restore drill, Playwright, live infra.

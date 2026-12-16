@@ -108,7 +108,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
   it('rejects unauthenticated finance report', async () => { if (!dbAvailable) return;
     sessionState.user = null;
     const { GET } = await import('../app/api/finance/reports/route');
-    const res = await GET();
+    const res = await GET(new Request('http://localhost/api/finance/reports') as any);
     expect(res.status).toBe(401);
   });
 
@@ -123,7 +123,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
   it('allows finance role to read finance report', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Finance'], permissions: ['finance.*'] });
     const { GET } = await import('../app/api/finance/reports/route');
-    const res = await GET();
+    const res = await GET(new Request('http://localhost/api/finance/reports') as any);
     expect(res.status).toBe(200);
   });
 

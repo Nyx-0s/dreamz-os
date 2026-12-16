@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { authenticateDevice } from '@/lib/call-device-auth';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 const schema = z.object({
   externalId: z.string().min(1).max(120),
@@ -22,6 +23,8 @@ export async function POST(req: NextRequest) {
   try {
     const device = await authenticateDevice(req);
     if (!device) return bad('Unauthorized device', 401);
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `call-ingest:${device.id}`), limit: 120, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());

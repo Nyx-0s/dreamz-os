@@ -2,13 +2,16 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ payrollItemId: z.string().min(1), amount: z.coerce.number().positive(), mode: z.enum(['CASH','BANK','ONLINE','CHEQUE','OTHER']), reference: z.string().optional(), notes: z.string().optional() });
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('hrms.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
+    if (!isManagerRole(user)) return bad('Only HR managers/admins can record payroll payments', 403);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const d = parsed.data;

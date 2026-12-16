@@ -10,7 +10,6 @@ export async function GET() {
       where.OR = [
         { uploadedById: user.id },
         { links: { some: { case: { ownerId: user.id } } } },
-        { links: { some: { case: { ownerId: null } } } },
       ];
     }
     const documents = await prisma.document.findMany({ where, orderBy: { createdAt: 'desc' }, take: 200, include: { links: true, _count: { select: { accessLogs: true } } } });

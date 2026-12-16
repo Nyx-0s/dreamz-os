@@ -20,6 +20,11 @@ export default function LeadsPage() {
   const [total, setTotal] = useState(0);
   const [form, setForm] = useState({ firstName:'', lastName:'', email:'', phone:'', vertical:'IMMIGRATION', interestedService:'', sourceName:'Website', notes:'', score:'' });
   const [saving, setSaving] = useState(false);
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [bulkStatus, setBulkStatus] = useState('CONTACTED');
+  const [bulkOwner, setBulkOwner] = useState('');
+  const [savedViews, setSavedViews] = useState<any[]>([]);
+  const [viewName, setViewName] = useState('');
 
   async function load(p = page) {
     setLoading(true);
@@ -27,15 +32,36 @@ export default function LeadsPage() {
     if (q) params.set('q', q);
     if (statusFilter) params.set('status', statusFilter);
     if (verticalFilter) params.set('vertical', verticalFilter);
-    const [lRes, uRes] = await Promise.all([fetch('/api/leads?' + params.toString()), fetch('/api/users').catch(()=>null)]);
+    const [lRes, uRes] = await Promise.all([fetch('/api/leads?' + params.toString()), fetch('/api/users/options').catch(()=>null)]);
     const data = await lRes.json();
     if (!lRes.ok) setError(data.error || 'Failed to load');
     else { setLeads(data.leads || []); setTotalPages(data.pagination?.pages || 1); setTotal(data.pagination?.total || (data.leads||[]).length); setPage(data.pagination?.page || p); }
     if (uRes && uRes.ok) { const ud = await uRes.json(); setUsers(ud.users || []); }
     setLoading(false);
   }
-  useEffect(() => { load(1); }, []);
+  useEffect(() => { load(1); try { setSavedViews(JSON.parse(localStorage.getItem('dreamz_lead_views')||'[]')); } catch {} }, []);
   useEffect(() => { const t = setTimeout(()=>load(1), 300); return ()=>clearTimeout(t); }, [q, statusFilter, verticalFilter]);
+
+  function saveCurrentView() {
+    if (!viewName.trim()) return;
+    const next = [...savedViews.filter((v:any)=>v.name!==viewName.trim()), { name: viewName.trim(), q, statusFilter, verticalFilter }];
+    setSavedViews(next); localStorage.setItem('dreamz_lead_views', JSON.stringify(next)); setViewName('');
+  }
+  function applyView(v:any) { setQ(v.q||''); setStatusFilter(v.statusFilter||''); setVerticalFilter(v.verticalFilter||''); }
+  function deleteView(name:string) { const next = savedViews.filter((v:any)=>v.name!==name); setSavedViews(next); localStorage.setItem('dreamz_lead_views', JSON.stringify(next)); }
+  const selectedIds = Object.keys(selected).filter(k=>selected[k]);
+  async function runBulk(action:'assign'|'status') {
+    if (selectedIds.length === 0) return;
+    if (!confirm(`Apply bulk ${action} to ${selectedIds.length} lead(s)?`)) return;
+    const body: any = { leadIds: selectedIds, action };
+    if (action === 'assign') body.ownerId = bulkOwner;
+    if (action === 'status') body.status = bulkStatus;
+    const res = await fetch('/api/leads/bulk', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const d = await res.json();
+    if (!res.ok) { setError(d.error || 'Bulk action failed'); return; }
+    setSelected({}); await load(page);
+    if (d.failed) setError(`Bulk ${action}: ${d.success} succeeded, ${d.failed} failed.`);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setSaving(true); setError('');
@@ -114,13 +140,29 @@ export default function LeadsPage() {
             <button className="btn-secondary" onClick={()=>load(page)}>Refresh</button>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2 mb-4 text-xs">
+          <input className="input w-44" placeholder="Save view as..." value={viewName} onChange={e=>setViewName(e.target.value)} />
+          <button className="btn-secondary" onClick={saveCurrentView}>Save view</button>
+          {savedViews.map((v:any)=>(<span key={v.name} className="inline-flex items-center gap-1 border rounded-full px-2 py-1 bg-[#faf8f1]"><button onClick={()=>applyView(v)} className="underline">{v.name}</button><button onClick={()=>deleteView(v.name)} className="text-red-600">×</button></span>))}
+        </div>
+        {selectedIds.length > 0 && (
+          <div className="mb-4 p-3 border rounded bg-[#fbfaf5] flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium">{selectedIds.length} selected</span>
+            <select className="input w-40" value={bulkStatus} onChange={e=>setBulkStatus(e.target.value)}>{statuses.map(s=><option key={s} value={s}>{s}</option>)}</select>
+            <button className="btn-secondary" onClick={()=>runBulk('status')}>Bulk status</button>
+            <select className="input w-48" value={bulkOwner} onChange={e=>setBulkOwner(e.target.value)}><option value="">Assign to...</option>{users.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select>
+            <button className="btn-secondary" onClick={()=>runBulk('assign')}>Bulk assign</button>
+            <button className="btn-secondary" onClick={()=>setSelected({})}>Clear</button>
+          </div>
+        )}
         {loading ? <div className="text-sm text-slate-500">Loading...</div> : (
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Name</th><th>Phone</th><th>Vertical</th><th>Service</th><th>Status</th><th>Owner</th><th>Source</th><th>Next follow-up</th><th>Actions</th></tr></thead>
+              <thead><tr><th><input type="checkbox" checked={filtered.length>0 && filtered.every(l=>selected[l.id])} onChange={e=>{const next={...selected}; filtered.forEach(l=>next[l.id]=e.target.checked); setSelected(next);}} /></th><th>Name</th><th>Phone</th><th>Vertical</th><th>Service</th><th>Status</th><th>Owner</th><th>Source</th><th>Next follow-up</th><th>Actions</th></tr></thead>
               <tbody>
                 {filtered.map(l => (
                   <tr key={l.id}>
+                    <td><input type="checkbox" checked={!!selected[l.id]} onChange={e=>setSelected(prev=>({...prev,[l.id]:e.target.checked}))} /></td>
                     <td className="font-medium"><a className="text-brand-700 hover:underline" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</a><div className="text-xs text-slate-400">{l.person.email || ''}</div></td>
                     <td>{l.person.phone || '-'}</td>
                     <td><span className="px-2 py-1 rounded bg-slate-100 text-xs">{l.vertical}</span></td>

@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { hasPermission, isManagerRole } from '@/lib/rbac';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ async function getStats() {
   const now = new Date();
   const dayStart = startOfTodayIST();
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
-  const [leads, openCases, enrollments, employees, pendingFollowUps, payments, byVertical, recentLeads, overdueTasks, overdueLeads, todayCalls, todayCallLogs] = await Promise.all([
+  const [leads, openCases, enrollments, employees, pendingFollowUps, payments, byVertical, recentLeads, overdueTasks, overdueLeads, todayCalls, todayCallLogs, pendingLeaves, pendingRefunds, todayFollowUps] = await Promise.all([
     prisma.lead.count({ where: { deletedAt: null } }),
     prisma.caseRecord.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, deletedAt: null } }),
     prisma.enrollment.count({ where: { status: { in: ['ENROLLED', 'ACTIVE'] } } }),
@@ -30,6 +31,9 @@ async function getStats() {
     prisma.lead.findMany({ where: { deletedAt: null, nextFollowUpAt: { lte: now }, status: { in: ['NEW','CONTACTED','QUALIFIED'] } }, include: { person: true, owner: true }, orderBy: { nextFollowUpAt: 'asc' }, take: 10 }),
     prisma.callLog.aggregate({ where: { startedAt: { gte: dayStart, lte: dayEnd } }, _count: { _all: true }, _sum: { durationSeconds: true } }),
     prisma.callLog.findMany({ where: { startedAt: { gte: dayStart, lte: dayEnd } }, select: { employeeId:true, durationSeconds:true, direction:true, status:true, phoneNumber:true, employee: { select: { id:true, firstName:true, lastName:true, employeeCode:true, department:true, designation:true } } } }),
+    prisma.leaveRequest.count({ where: { status: 'PENDING' } }).catch(()=>0),
+    prisma.payment.count({ where: { status: 'PENDING', reference: { startsWith: 'REFUND_REQ:' } } }).catch(()=>0),
+    prisma.lead.count({ where: { deletedAt: null, nextFollowUpAt: { gte: dayStart, lte: dayEnd }, status: { in: ['NEW','CONTACTED','QUALIFIED'] } } }).catch(()=>0),
   ]);
   const callByEmp = new Map<string, any>();
   for (const l of todayCallLogs as any[]) {
@@ -42,20 +46,25 @@ async function getStats() {
     if (l.phoneNumber) r.unique.add(l.phoneNumber);
   }
   const callsByEmployee = Array.from(callByEmp.values()).map((r:any)=>({ ...r, unique: r.unique.size })).sort((a:any,b:any)=>b.calls-a.calls || b.durationSeconds-a.durationSeconds).slice(0,10);
-  return { leads, openCases, enrollments, employees, pendingFollowUps, collections: Number(payments._sum.amount || 0), byVertical, recentLeads, overdueTasks, overdueLeads, callsToday: todayCalls._count._all || 0, callDurationToday: Number(todayCalls._sum.durationSeconds || 0), callsByEmployee };
+  return { leads, openCases, enrollments, employees, pendingFollowUps, collections: Number(payments._sum.amount || 0), byVertical, recentLeads, overdueTasks, overdueLeads, callsToday: todayCalls._count._all || 0, callDurationToday: Number(todayCalls._sum.durationSeconds || 0), callsByEmployee, pendingLeaves, pendingRefunds, todayFollowUps };
 }
 
 export default async function DashboardPage() {
   const session = await getServerSession(authOptions);
+  const user = (session?.user as any) || null;
+  const canFinance = !!user && (isManagerRole(user) || hasPermission(user, 'finance.*'));
+  const canHr = !!user && (isManagerRole(user) || hasPermission(user, 'hrms.*'));
+  const canReports = !!user && (isManagerRole(user) || hasPermission(user, 'reports.*'));
   const stats = await getStats();
   const cards = [
     { label: 'Total Leads', value: String(stats.leads), note: 'All active records' },
     { label: 'Open Cases', value: String(stats.openCases), note: 'In progress' },
-    { label: 'Active Enrollments', value: String(stats.enrollments), note: 'Academy / students' },
-    { label: 'Active Employees', value: String(stats.employees), note: 'Current workforce' },
     { label: 'Overdue Tasks', value: String(stats.pendingFollowUps), note: 'Needs action' },
-    { label: 'Collections', value: `Rs ${stats.collections.toLocaleString('en-IN')}`, note: 'Received payments' },
+    { label: "Today's Follow-ups", value: String(stats.todayFollowUps), note: 'Due today (IST)' },
+    { label: 'Pending Approvals', value: String((stats.pendingLeaves||0) + (stats.pendingRefunds||0)), note: `${stats.pendingLeaves||0} leave · ${stats.pendingRefunds||0} refunds` },
+    { label: 'Collections', value: canFinance ? `Rs ${stats.collections.toLocaleString('en-IN')}` : 'Restricted', note: canFinance ? 'Received payments' : 'Finance role required' },
     { label: "Calls Today", value: String(stats.callsToday), note: fmtDur(stats.callDurationToday) + ' talk time' },
+    { label: 'Active Employees', value: String(stats.employees), note: 'Current workforce' },
   ];
   return (
     <div className="space-y-6 perspective">
@@ -76,7 +85,7 @@ export default async function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-7 gap-4 perspective">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 perspective">
         {cards.map((c, i) => (
           <div key={c.label} className={`card tilt-card shine p-5 ${i === 0 ? 'bg-[#141414] text-white border-[#141414] glow-lime' : ''}`} style={{animationDelay: `${i*60}ms`}}>
             <div className={`text-[11px] uppercase tracking-[0.14em] ${i===0 ? 'text-[#b8f02a]' : 'text-slate-500'}`}>{c.label}</div>
@@ -85,6 +94,22 @@ export default async function DashboardPage() {
           </div>
         ))}
       </div>
+
+      {(stats.pendingFollowUps > 0 || stats.overdueTasks.length > 0 || (stats.pendingLeaves||0) + (stats.pendingRefunds||0) > 0) && (
+        <div className="card p-4 border-l-4 border-l-[#7a1f2d]">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-[0.18em] text-slate-500 mb-1">Operational alerts</div>
+              <div className="text-sm text-[#2a2a26]">Action needed: <span className="font-semibold">{stats.overdueLeads.length}</span> overdue follow-ups, <span className="font-semibold">{stats.pendingFollowUps}</span> overdue tasks, <span className="font-semibold">{(stats.pendingLeaves||0)+(stats.pendingRefunds||0)}</span> pending approvals.</div>
+            </div>
+            <div className="flex gap-2 flex-wrap text-xs">
+              <a className="btn-secondary" href="/leads">Open CRM</a>
+              <a className="btn-secondary" href="/hrms">Approvals</a>
+              <a className="btn-secondary" href="/finance">Finance</a>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="card p-5 md:p-6 overflow-hidden relative">
         <div className="absolute right-0 top-0 h-full w-1/3 bg-gradient-to-l from-[#b8f02a]/10 to-transparent pointer-events-none" />

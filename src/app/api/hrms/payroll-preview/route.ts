@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
 
 const componentSchema = z.object({ name: z.string().min(1), type: z.enum(['EARNING','DEDUCTION']), amount: z.coerce.number() });
 const schema = z.object({
@@ -13,7 +13,8 @@ const schema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    await requirePermission('hrms.*');
+    const user = await requirePermission('hrms.*');
+    if (!isManagerRole(user)) return bad('Only HR managers/admins can preview payroll', 403);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());

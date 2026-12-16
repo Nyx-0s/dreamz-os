@@ -1,6 +1,7 @@
 ﻿import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { handleApiError } from '@/lib/api';
+import { handleApiError, bad } from '@/lib/api';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
@@ -9,6 +10,8 @@ function csvEscape(v: any) { const s = String(v ?? ''); return /[",\n]/.test(s) 
 export async function GET(_req: NextRequest) {
   try {
     const user = await requirePermission('finance.*');
+    const rl = await checkRateLimit({ key: rateLimitKey(_req, `finance-export:${user.id}`), limit: 10, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
     const charges = await prisma.charge.findMany({ orderBy: { createdAt: 'desc' }, include: { allocations: { include: { payment: true } } }, take: 5000 });
     const header = ['chargeId','description','amount','currency','status','dueDate','allocatedReceived','outstanding'];
     const rows = charges.map(c => {

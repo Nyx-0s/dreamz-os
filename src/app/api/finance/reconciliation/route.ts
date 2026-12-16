@@ -2,14 +2,17 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 const schema = z.object({ periodStart: z.string().min(1), periodEnd: z.string().min(1), mode: z.string().optional(), notes: z.string().optional() });
 
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission('finance.*');
+    const user = await requirePermission('finance.*');
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `finance-recon:${user.id}`), limit: 30, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
     const { searchParams } = new URL(req.url);
     const from = searchParams.get('from');
     const to = searchParams.get('to');
@@ -45,6 +48,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('finance.*');
+    if (!isManagerRole(user)) return bad('Only finance managers/admins can record reconciliation', 403);
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `finance-recon-write:${user.id}`), limit: 10, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const d = parsed.data;

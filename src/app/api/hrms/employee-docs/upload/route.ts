@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { savePrivateFile } from '@/lib/storage';
 
 const ALLOWED = new Set(['application/pdf','image/png','image/jpeg','image/webp','text/plain','application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
@@ -11,6 +12,12 @@ const MAX_BYTES = 10 * 1024 * 1024;
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('hrms.*');
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `upload:${user.id}`), limit: 20, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
+    const { isManagerRole } = await import('@/lib/rbac');
+    if (!isManagerRole(user)) return bad('Only HR managers/admins can upload employee documents', 403);
     const form = await req.formData();
     const file = form.get('file');
     const employeeId = String(form.get('employeeId') || '');
