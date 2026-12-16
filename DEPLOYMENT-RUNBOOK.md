@@ -1,7 +1,7 @@
-# Dreamz OS Deployment & Backup Runbook
+﻿# Dreamz OS Deployment & Backup Runbook
 
 ## Target
-- Domain: `os.dreamzpower.com` (Dreamz Power, Rohtak)
+- Domain: `os.dreamzpower.xyz` (Dreamz Power, Rohtak)
 - App: Next.js 14 + Prisma + PostgreSQL 16
 - Repo: https://github.com/Nyx-0s/dreamz-os
 
@@ -23,7 +23,7 @@
 2. Clone repo: `git clone https://github.com/Nyx-0s/dreamz-os.git`
 3. Create `.env` from `.env.example` and set real values:
    - `DATABASE_URL`
-   - `NEXTAUTH_URL=https://os.dreamzpower.com`
+   - `NEXTAUTH_URL=https://os.dreamzpower.xyz`
    - `NEXTAUTH_SECRET` (strong random)
    - `SENSITIVE_DATA_KEY` (32-byte key)
    - `LOCAL_STORAGE_PATH=.data/uploads` (on persistent disk)
@@ -67,7 +67,7 @@
 
 ## Automation scheduler
 - Preferred: server cron calling:
-  - `POST https://os.dreamzpower.com/api/automations/scheduler`
+  - `POST https://os.dreamzpower.xyz/api/automations/scheduler`
   - Header: `x-automation-secret: $AUTOMATION_CRON_SECRET`
   - Body: `{"dryRun": false}`
 - Rules with "require approval" are skipped by scheduler (manual approved run required in UI).
@@ -84,3 +84,4 @@
 - restrict server SSH
 - rotate device tokens when employee/device changes
 - review `/api/diagnostics` after deploy (no secrets shown)
+
