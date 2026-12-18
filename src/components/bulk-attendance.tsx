@@ -102,7 +102,7 @@ export function BulkAttendanceGrid({
                       type="button"
                       aria-pressed={active}
                       onClick={() => pick(r.id, s)}
-                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${active ? PICKED[s] : 'border-[#d7dbcf] bg-white text-[#3a3a35] hover:bg-[#f4f5ef]'}`}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${active ? PICKED[s] : 'border-[#d7dbcf] bg-white text-[#3a3a35]'}`}
                     >
                       {LABEL[s]}
                     </button>

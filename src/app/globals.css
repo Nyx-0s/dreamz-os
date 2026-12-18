@@ -25,8 +25,8 @@ body {
 
 @layer components {
   .btn { @apply inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-semibold tracking-tight transition-all duration-150; }
-  .btn-primary { @apply btn bg-[#162a52] text-white hover:bg-[#101f3d] ; box-shadow: 0 0 0 1px rgba(20,30,60,0.2); }
-  .btn-secondary { @apply btn bg-white/80 text-[#141414] border border-[#d7dbd0] hover:bg-white hover:border-[#141414]; backdrop-filter: blur(6px); }
+  .btn-primary { @apply btn bg-[#162a52] text-white ; box-shadow: 0 0 0 1px rgba(20,30,60,0.2); }
+  .btn-secondary { @apply btn bg-white/80 text-[#141414] border border-[#d7dbd0] backdrop-filter: blur(6px); }
   .input { @apply w-full rounded-xl border border-[#cfd5e2] px-3.5 py-2.5 text-sm bg-white/90 focus:outline-none focus:ring-2 focus:ring-[#8b1e2d]/20 focus:border-[#1a2f5c] placeholder:text-slate-400; }
   .label { @apply block text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1.5; }
   .card { @apply bg-white/90 rounded-2xl border border-[#dde1d7] shadow-panel backdrop-blur-sm; }
@@ -39,7 +39,7 @@ body {
   .badge-danger { @apply bg-red-50 text-red-800 border-red-200; }
   .badge-info { @apply bg-blue-50 text-blue-800 border-blue-200; }
   .badge-muted { @apply bg-slate-100 text-slate-600 border-slate-200; }
-  .btn-danger { @apply btn bg-red-700 text-white hover:bg-red-800; }
+  .btn-danger { @apply btn bg-red-700 text-white }
   .empty-state { @apply rounded-xl border border-dashed border-[#d7dbd0] bg-white/60 p-6 text-center text-sm text-slate-500; }
   .alert-error { @apply rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800; }
   .alert-success { @apply rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800; }
@@ -74,7 +74,7 @@ a { text-underline-offset: 3px; }
   background: radial-gradient(500px circle at var(--mx, 50%) var(--my, 30%), rgba(184,240,42,0.16), transparent 45%);
   opacity:0; transition: opacity .25s ease;
 }
-.tilt-card:hover::before, .card:hover::before { opacity:0; }
+.tilt-card:.card:{ opacity:0; }
 .tilt-card:hover, .card:hover {
   box-shadow: 0 1px 2px rgba(10,10,10,0.04), 0 8px 24px rgba(10,10,10,0.04);
   border-color: #deded4;
@@ -102,7 +102,7 @@ a { text-underline-offset: 3px; }
   content:''; position:absolute; inset:-40%; background: linear-gradient(120deg, transparent 35%, rgba(255,255,255,0.35) 50%, transparent 65%);
   transform: translateX(-60%) rotate(8deg); transition: transform .6s ease;
 }
-.shine:hover::after { transform: none; }
+.shine:{ transform: none; }
 
 /* 3d cards global */
 .card { transform: translateZ(0); }
@@ -1449,7 +1449,7 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
 /* Touch devices: no sticky hover lift/glow after a tap. */
 @media (hover: none) {
   .card:hover, .tilt-card:hover { transform: none; }
-  .card:hover::before, .tilt-card:hover::before { opacity: 0; }
+  .card:.tilt-card:{ opacity: 0; }
   .table tbody tr:hover { transform: none; box-shadow: none; }
   .btn-primary:hover, .btn-secondary:hover { transform: none; }
   .passport-bookmark:hover { transform: translateX(24px); }
@@ -1462,3 +1462,8 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
   .lp-book .passport-meta-block { flex: 1 1 150px; }
   .lp-book .lp-page { padding-left: 15px; padding-right: 15px; }
 }
+
+/* Site-wide: remove hover motion/effects */
+*:hover { transform: none !important; translate: none !important; scale: 1 !important; rotate: none !important; }
+.tilt-card:hover, .card:hover, .btn:hover, .btn-primary:hover, .btn-secondary:hover, .btn-danger:hover, .passport-bookmark:hover, .passport-signout:hover, .passport-bookmark.active, .nav-3d a:hover, .table tbody tr:hover, a:hover, button:hover, input:hover, select:hover, textarea:hover { transform: none !important; transition: none !important; animation: none !important; box-shadow: none !important; }
+.tilt-card:.card:.tilt-card:.card:.shine:{ opacity: 0 !important; transform: none !important; }

@@ -80,7 +80,7 @@ export default function CaseDetailPage() {
   return (
     <div className="space-y-6">
       <div>
-        <a href={`/${c.vertical.toLowerCase() === 'academy' ? 'academy' : c.vertical.toLowerCase()}`} className="text-sm text-brand-600 hover:underline">← Back to {c.vertical}</a>
+        <a href={`/${c.vertical.toLowerCase() === 'academy' ? 'academy' : c.vertical.toLowerCase()}`} className="text-sm text-brand-600">← Back to {c.vertical}</a>
         <h1 className="text-2xl font-bold mt-2">{c.title}</h1>
         <p className="text-sm text-slate-500">{c.vertical} • {c.status} • {c.person?.firstName} {c.person?.lastName || ''} • Owner: {canAssign ? (
           <select className="input inline-block w-auto py-0.5 px-2 text-xs align-baseline" aria-label="Case owner" value={c.owner?.id || ''} onChange={async (e) => { const okPatch = await patch(`/api/cases/${id}`, { ownerId: e.target.value || null }); if (!okPatch) setError('Could not reassign owner'); }}>

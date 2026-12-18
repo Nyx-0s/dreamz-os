@@ -61,7 +61,7 @@ export default function LeadDetailPage() {
   return (
     <div className="space-y-6">
       <div>
-        <a href="/leads" className="text-sm text-brand-600 hover:underline">← Back to leads</a>
+        <a href="/leads" className="text-sm text-brand-600">← Back to leads</a>
         <h1 className="text-2xl font-bold mt-2">{lead.person.firstName} {lead.person.lastName || ''}</h1>
         <p className="text-sm text-slate-500">{lead.vertical} • {lead.status} • {lead.person.phone || 'no phone'} • {lead.person.email || 'no email'}</p>
       </div>
@@ -172,7 +172,7 @@ export default function LeadDetailPage() {
       <div className="card p-5">
         <h2 className="font-semibold mb-3">Linked cases</h2>
         <div className="overflow-x-auto"><table className="table"><thead><tr><th>Title</th><th>Pipeline</th><th>Stage</th><th>Status</th></tr></thead><tbody>
-          {(lead.cases || []).map((c:any) => <tr key={c.id}><td><a className="text-brand-600 hover:underline" href={`/cases/${c.id}`}>{c.title}</a></td><td>{c.pipeline?.name}</td><td>{c.currentStage?.name || '-'}</td><td>{c.status}</td></tr>)}
+          {(lead.cases || []).map((c:any) => <tr key={c.id}><td><a className="text-brand-600" href={`/cases/${c.id}`}>{c.title}</a></td><td>{c.pipeline?.name}</td><td>{c.currentStage?.name || '-'}</td><td>{c.status}</td></tr>)}
           {(lead.cases || []).length === 0 && <tr><td colSpan={4} className="py-4 text-slate-500">No linked cases.</td></tr>}
         </tbody></table></div>
       </div>

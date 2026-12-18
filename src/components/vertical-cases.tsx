@@ -71,7 +71,7 @@ export function VerticalCases({ vertical, title, description }: { vertical: stri
               const pipe = pipelines.find(p => p.id === c.pipeline.id);
               return (
                 <tr key={c.id}>
-                  <td className="font-medium"><a className="text-brand-700 hover:underline" href={`/cases/${c.id}`}>{c.title}</a></td>
+                  <td className="font-medium"><a className="text-brand-700" href={`/cases/${c.id}`}>{c.title}</a></td>
                   <td>{c.person.firstName} {c.person.lastName || ''}</td>
                   <td>{c.pipeline.name}</td>
                   <td>{c.currentStage?.name || '-'}</td>
