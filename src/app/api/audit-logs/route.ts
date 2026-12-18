@@ -1,6 +1,9 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 import { requirePermission, isManagerRole } from '@/lib/rbac';
 
 export async function GET(req: NextRequest) {

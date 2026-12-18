@@ -3,6 +3,9 @@ import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
 import { requirePermission, isManagerRole } from '@/lib/rbac';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 function startOfTodayIST() {
   // IST is UTC+5:30
   const now = new Date();

@@ -2,6 +2,9 @@ import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 // Every file kept in the legal vault: copies mirrored from the owner's Google Drive folder
 // plus anything uploaded straight into the CRM. Contents are never public - they are only
 // served through /api/legal/files/[id]/download to admins, and each download is logged.

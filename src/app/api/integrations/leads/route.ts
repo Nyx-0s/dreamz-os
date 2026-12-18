@@ -4,6 +4,9 @@ import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, isAdminRole, hasPermission } from '@/lib/rbac';
 import { leadIntakeIntegrationStatus } from '@/lib/lead-automation';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 // Settings -> Lead intake: connection status (booleans only, never secret values), the webhook URLs
 // to paste into Meta / Google, recent intake events and recent AI-call requests.
 export async function GET(req: NextRequest) {

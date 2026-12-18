@@ -2,6 +2,9 @@ import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export async function GET() {
   try {
     await requirePermission('crm.*');

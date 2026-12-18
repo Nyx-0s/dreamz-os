@@ -2,6 +2,9 @@ import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
 import { requireUser, canAssignWork } from '@/lib/rbac';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 // Minimal user picker for internal assignment/messaging UIs (no email/roles exposed).
 export async function GET() {
   try {

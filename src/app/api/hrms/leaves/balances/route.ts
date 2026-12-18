@@ -2,6 +2,9 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 import { LEAVE_POLICY, getPaidLeaveSummary, syncPaidLeaveBalanceRow, policyBlurb } from '@/lib/leave-policy';
 
 // Paid-leave balance under the owner-set policy: 1 paid leave per month (12/year), unused days carry

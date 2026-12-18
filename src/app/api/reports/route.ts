@@ -2,6 +2,9 @@ import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
 import { requirePermission, hasPermission, isManagerRole, isFinanceApprover, crmScopeWhere } from '@/lib/rbac';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 /**
  * Role-scoped operational report.
  * - Org-wide managers see everything they have permission for.

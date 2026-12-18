@@ -3,6 +3,9 @@ import { ok, bad, handleApiError } from '@/lib/api';
 import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export async function GET() {
   try {
     // Admin/manager-only user directory. Scoped purpose: assignment pickers / admin ops.

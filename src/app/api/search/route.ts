@@ -4,6 +4,9 @@ import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, hasPermission, isManagerRole, isHrAdmin, crmScopeWhere, scopedEmployeeIds } from '@/lib/rbac';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export async function GET(req: NextRequest) {
   try {
     const user = await requireUser();

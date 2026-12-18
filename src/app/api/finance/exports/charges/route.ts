@@ -1,6 +1,9 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, bad } from '@/lib/api';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';

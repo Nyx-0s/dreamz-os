@@ -1,5 +1,8 @@
 import { NextRequest } from 'next/server';
 import { ok, bad, handleApiError } from '@/lib/api';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';

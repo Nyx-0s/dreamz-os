@@ -63,7 +63,7 @@ a { text-underline-offset: 3px; }
 .perspective { perspective: 1200px; }
 .preserve-3d { transform-style: preserve-3d; }
 .tilt-card, .card {
-  transform-style: preserve-3d;
+  transform-style: flat !important;
   transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .25s ease, border-color .25s ease, filter .25s ease;
   will-change: transform;
   position: relative;
