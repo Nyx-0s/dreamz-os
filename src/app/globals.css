@@ -1507,3 +1507,84 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
 [data-mouse-tooltip] {
   display: none !important;
 }
+
+
+/* DREAMZ OS — FLAT INTERACTION SYSTEM (all authenticated routes) */
+/*
+ * The CRM uses a flat, stable interaction model. Disable pointer-driven
+ * perspective, tilt, lift, rotation, scale, skew and cursor-following overlays
+ * across every route and nested UI component, including dialogs and portals.
+ * Layout transforms on non-interactive elements remain untouched.
+ */
+:where(*):hover,
+:where(*):focus,
+:where(*):focus-visible,
+:where(*):focus-within,
+:where(*):active {
+  transform: none !important;
+  transform-style: flat !important;
+  filter: none !important;
+  animation: none !important;
+  transition-property: background-color, color, border-color, box-shadow, opacity !important;
+}
+
+:where(*):hover::before,
+:where(*):hover::after,
+:where(*):focus::before,
+:where(*):focus::after,
+:where(*):focus-within::before,
+:where(*):focus-within::after,
+:where(*):active::before,
+:where(*):active::after {
+  transform: none !important;
+  animation: none !important;
+}
+
+/* Remove all former tilt/perspective helpers from the CRM surface. */
+.passport-root,
+.passport-shell,
+.passport-spread,
+.passport-page-left,
+.passport-page-paper,
+.passport-content,
+.passport-content *,
+[role="dialog"],
+[role="alertdialog"],
+[data-radix-popper-content-wrapper],
+[data-state="open"][data-side],
+.tilt-card,
+.perspective,
+.preserve-3d,
+.depth-stack {
+  transform-style: flat;
+}
+
+/* Explicitly suppress any cursor-position highlight or tooltip overlay. */
+.tilt-card::before,
+.card::before,
+.cursor-tooltip,
+.pointer-tooltip,
+.mouse-position-tooltip,
+[data-cursor-tooltip],
+[data-pointer-tooltip],
+[data-mouse-tooltip] {
+  display: none !important;
+  content: none !important;
+}
+
+/* Flat hover states: color/border feedback is allowed; geometry never moves. */
+.card:hover,
+.tilt-card:hover,
+.passport-content .card:hover,
+.passport-bookmark:hover,
+.nav-3d a:hover,
+.btn-primary:hover,
+.btn-secondary:hover,
+.passport-submit:hover,
+.lp-sound-toggle:hover,
+.lp-book.is-closed .lp-cover:hover,
+.lp-tabs.is-open .lp-tab:hover,
+.table tbody tr:hover {
+  transform: none !important;
+  box-shadow: inherit;
+}
