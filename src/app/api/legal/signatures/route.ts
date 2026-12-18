@@ -69,6 +69,12 @@ export async function POST(req: NextRequest) {
 
     await auditLog({ actorId: user.id, action: 'CREATE', entityType: 'LegalSignature', entityId: sig.id, summary: `Signed legal document: ${documentTitle}`, after: { fullName, documentTitle, registerItemId, fileId } });
 
+    // Notify Super Admin(s)
+    const admins = await prisma.user.findMany({ where: { deletedAt: null, status: 'ACTIVE', roles: { some: { role: { name: { in: ['Super Admin','MD','CEO'] } } } } }, select: { id: true } });
+    if (admins.length) {
+      await (prisma as any).notification.createMany({ data: admins.map((a:any) => ({ userId: a.id, channel: 'IN_APP', title: 'Document signed', body: `${fullName} signed "${documentTitle}"`, status: 'PENDING', meta: { type: 'LEGAL_SIGNATURE', signatureId: sig.id, signerUserId: user.id, documentTitle } })) }).catch(() => null);
+    }
+
     return ok({ ok: true, signature: sig });
   } catch (e) {
     return handleApiError(e);

@@ -11,7 +11,7 @@ import { SoundToggle } from '@/components/sound-toggle';
 import { PassportEmblem } from '@/components/passport-emblem';
 import { DesktopNotifications } from '@/components/desktop-notifications';
 
-type NavItem = { href: string; label: string; short: string; need?: string[]; anyRole?: string[] };
+type NavItem = { href: string; label: string; short: string; need?: string[]; anyRole?: string[]; onlyRoles?: string[] };
 
 const nav: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', short: 'HQ' },
@@ -35,6 +35,7 @@ const nav: NavItem[] = [
   { href: '/documents', label: 'Documents', short: 'DOC', need: ['documents.*'] },
   { href: '/legal', label: 'Legal', short: 'LEG' },
   { href: '/audit', label: 'Audit Explorer', short: 'AUD', need: ['settings.*', 'admin.*'], anyRole: ['HR Manager'] },
+  { href: '/employee-records', label: 'Employee Records', short: 'EMP', onlyRoles: ['Super Admin'] },
   { href: '/settings', label: 'Settings', short: 'SET', need: ['settings.*', 'admin.*'] },
 ];
 

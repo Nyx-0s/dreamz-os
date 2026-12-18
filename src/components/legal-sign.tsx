@@ -74,9 +74,11 @@ export function LegalSign({ isAdmin, currentName }: { isAdmin: boolean; currentN
                   <tr key={d.id}>
                     <td className="font-medium">{d.title}</td>
                     <td className="text-sm text-slate-600">{d.category}</td>
-                    <td>{alreadySigned ? <span className="badge badge-success">Signed</span> : <span className="badge badge-warn">Pending</span>}</td>
+                    <td>{d.status === 'NOT_APPLICABLE' ? <span className="badge badge-muted">Not applicable</span> : (alreadySigned ? <span className="badge badge-success">Signed</span> : <span className="badge badge-warn">Needed</span>)}</td>
                     <td>
-                      {alreadySigned ? (
+                      {d.status === 'NOT_APPLICABLE' ? (
+                        <span className="text-xs text-slate-500">Not applicable</span>
+                      ) : alreadySigned ? (
                         <span className="text-xs text-slate-500">Signed {mine?.signedAt ? new Date(mine.signedAt).toLocaleString() : ''}</span>
                       ) : (
                         <button className="btn-primary text-xs" disabled={busy===d.title} onClick={()=>sign(d.title, d.registerItemId, d.fileId)}>{busy===d.title ? 'Signing...' : 'Sign digitally'}</button>
