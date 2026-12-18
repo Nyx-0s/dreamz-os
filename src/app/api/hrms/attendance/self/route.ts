@@ -1,0 +1,262 @@
+import { NextRequest } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
+import { ok, bad, handleApiError } from '@/lib/api';
+import { requireUser } from '@/lib/rbac';
+import { auditLog } from '@/lib/audit';
+import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
+import {
+  ATTENDANCE_POLICY, policyBlurb, officeDateKey, officeDayStartUtc, officeDayEndUtc, officeDayRecordDate,
+  evaluateDay, formatOfficeTime, formatMinutes, officeMinutesOfDay,
+  ARRIVAL_UNTIL_MIN, LUNCH_ALLOWANCE_MIN, BREAK_ALLOWANCE_MIN,
+} from '@/lib/attendance-policy';
+
+// Self attendance: an employee marks themselves present on arrival, marks lunch start/end,
+// marks break start/end, and marks check-out when leaving. Always the signed-in user's own
+// linked employee record - the request body never names an employee.
+
+const actionSchema = z.object({ action: z.enum(['IN', 'OUT', 'LUNCH_START', 'LUNCH_END', 'BREAK_START', 'BREAK_END']) });
+
+async function linkedEmployee(userId: string) {
+  return prisma.employee.findFirst({
+    where: { userId, deletedAt: null },
+    select: { id: true, firstName: true, lastName: true, department: true, designation: true },
+  });
+}
+
+/** Minutes a lunch/break session counts towards the day (clamped to today's IST window and to `now`). */
+function sessionMinutes(startedAt: Date, endedAt: Date | null, now: Date, dayStart: Date, dayEnd: Date) {
+  const from = startedAt < dayStart ? dayStart : startedAt;
+  const rawEnd = endedAt ? new Date(Math.min(endedAt.getTime(), now.getTime())) : now;
+  const end = rawEnd > dayEnd ? dayEnd : rawEnd;
+  return Math.max(0, Math.round((end.getTime() - from.getTime()) / 60000));
+}
+
+type DayRecord = { id: string; status: string; remarks: string | null; checkInAt: Date | null; checkOutAt: Date | null; source: string | null };
+
+/** Everything about the employee's attendance day: lunch/break buckets from BreakRecord + policy evaluation. */
+async function computeDay(employeeId: string, record: Pick<DayRecord, 'checkInAt' | 'checkOutAt'> | null, now: Date, dateKey: string) {
+  const dayStart = officeDayStartUtc(dateKey);
+  const dayEnd = officeDayEndUtc(dateKey);
+  const rows: any[] = await (prisma as any).breakRecord.findMany({
+    where: { employeeId, startedAt: { gte: dayStart, lt: dayEnd } },
+    orderBy: { startedAt: 'asc' },
+  });
+  const bucket = (isLunch: boolean, allowance: number) => {
+    const mine = rows.filter((b) => (isLunch ? b.type === 'LUNCH' : b.type !== 'LUNCH'));
+    const sessions = mine.map((b) => {
+      const open = !b.endedAt;
+      return {
+        id: b.id as string,
+        startedAt: new Date(b.startedAt).toISOString(),
+        endedAt: b.endedAt ? new Date(b.endedAt).toISOString() : null,
+        minutes: sessionMinutes(new Date(b.startedAt), b.endedAt ? new Date(b.endedAt) : null, now, dayStart, dayEnd),
+        open,
+      };
+    });
+    const used = sessions.reduce((s, x) => s + x.minutes, 0);
+    return {
+      allowance,
+      used,
+      remaining: Math.max(0, allowance - used),
+      over: Math.max(0, used - allowance),
+      // marks = one for each start, one more for each end (2 marks for a completed lunch/break)
+      marks: sessions.reduce((n, s) => n + (s.endedAt ? 2 : 1), 0),
+      sessions,
+      open: sessions.find((s) => s.open) || null,
+    };
+  };
+  const lunch = bucket(true, LUNCH_ALLOWANCE_MIN);
+  const brk = bucket(false, BREAK_ALLOWANCE_MIN);
+  const evaluation = evaluateDay(
+    { checkInAt: record?.checkInAt || null, checkOutAt: record?.checkOutAt || null, lunchMinutes: lunch.used, breakMinutes: brk.used },
+    now,
+  );
+  const active = lunch.open ? 'LUNCH' : brk.open ? 'BREAK' : null;
+  return { date: dateKey, lunch, break: brk, evaluation, active };
+}
+
+async function buildState(employeeId: string, now: Date = new Date()) {
+  const dateKey = officeDateKey(now);
+  const record: DayRecord | null = await prisma.attendanceRecord.findFirst({
+    where: { employeeId, date: officeDayRecordDate(dateKey) },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, status: true, remarks: true, checkInAt: true, checkOutAt: true, source: true },
+  });
+  const day = await computeDay(employeeId, record, now, dateKey);
+  return {
+    date: dateKey,
+    serverNow: now.toISOString(),
+    recordId: record?.id || null,
+    status: record?.status || null,
+    remarks: record?.remarks || null,
+    markedBySelf: record?.source === 'SELF' || !!record?.checkInAt,
+    checkInAt: record?.checkInAt ? new Date(record.checkInAt).toISOString() : null,
+    checkOutAt: record?.checkOutAt ? new Date(record.checkOutAt).toISOString() : null,
+    active: day.active,
+    lunch: day.lunch,
+    break: day.break,
+    evaluation: day.evaluation,
+    canCheckIn: !record?.checkInAt && record?.status !== 'LEAVE',
+    canCheckOut: !!record?.checkInAt && !record?.checkOutAt,
+    policy: { ...ATTENDANCE_POLICY, blurb: policyBlurb() },
+  };
+}
+
+export async function GET() {
+  try {
+    const user = await requireUser();
+    const emp = await linkedEmployee(user.id);
+    if (!emp) {
+      return ok({ linked: false, message: 'No employee profile is linked to this account. Ask HR/Admin to link your user to an employee record.' });
+    }
+    const today = await buildState(emp.id);
+    return ok({
+      linked: true,
+      employee: { id: emp.id, name: `${emp.firstName} ${emp.lastName || ''}`.trim(), department: emp.department || null, designation: emp.designation || null },
+      today,
+    });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const user = await requireUser();
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
+    const rl = await checkRateLimit({ key: rateLimitKey(req, `att-self:${user.id}`), limit: 40, windowMs: 60_000 });
+    if (!rl.ok) return bad('Too many requests', 429);
+
+    const body = await req.json().catch(() => ({}));
+    const parsed = actionSchema.safeParse(body);
+    if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
+    const action = parsed.data.action;
+
+    const emp = await linkedEmployee(user.id);
+    if (!emp) return bad('No employee profile is linked to this account. Ask HR/Admin to link your employee record.', 400);
+
+    const now = new Date();
+    const dateKey = officeDateKey(now);
+    const dayStart = officeDayStartUtc(dateKey);
+    const recordDate = officeDayRecordDate(dateKey);
+
+    let record: DayRecord | null = await prisma.attendanceRecord.findFirst({
+      where: { employeeId: emp.id, date: recordDate },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, status: true, remarks: true, checkInAt: true, checkOutAt: true, source: true },
+    });
+
+    // Close any lunch/break still left open (including ones forgotten on an earlier day).
+    const closeOpen = async (type?: 'LUNCH' | 'BREAK') => {
+      const where: any = { employeeId: emp.id, endedAt: null };
+      if (type === 'LUNCH') where.type = 'LUNCH';
+      if (type === 'BREAK') where.type = { not: 'LUNCH' };
+      const open: any[] = await (prisma as any).breakRecord.findMany({ where });
+      for (const b of open) {
+        const started = new Date(b.startedAt);
+        await (prisma as any).breakRecord.update({ where: { id: b.id }, data: { endedAt: now < started ? started : now } });
+      }
+    };
+
+    let message = '';
+
+    if (action === 'IN') {
+      if (record?.checkInAt) return bad(`You are already marked present today (check-in ${formatOfficeTime(record.checkInAt)}).`, 409);
+      if (record?.status === 'LEAVE') return bad('Today is marked as leave in HRMS. Ask HR if you have come in.', 409);
+      await closeOpen(); // stale sessions from earlier days
+      const late = officeMinutesOfDay(now) > ARRIVAL_UNTIL_MIN;
+      const note = `Self check-in at ${formatOfficeTime(now)}${late ? ' (after 9:45 AM)' : ''}`;
+      const remarks = record?.remarks && !record.remarks.startsWith('Self check-in') && record.source !== 'SELF' ? `${record.remarks} · ${note}` : note;
+      const isNew = !record;
+      const saved = record
+        ? await prisma.attendanceRecord.update({ where: { id: record.id }, data: { checkInAt: now, status: 'PRESENT', source: 'SELF', remarks } })
+        : await prisma.attendanceRecord.create({ data: { employeeId: emp.id, date: recordDate, status: 'PRESENT', checkInAt: now, source: 'SELF', remarks } });
+      await auditLog({
+        actorId: user.id, action: isNew ? 'CREATE' : 'UPDATE', entityType: 'EmployeeAttendance', entityId: saved.id,
+        summary: `Self attendance: marked present at ${formatOfficeTime(now)}${late ? ' (late)' : ''}`,
+        after: { employeeId: emp.id, date: dateKey, checkInAt: now.toISOString(), late },
+      });
+      message = late
+        ? `Marked present at ${formatOfficeTime(now)} — after the 9:45 AM arrival cut-off, so today counts as late.`
+        : `Marked present at ${formatOfficeTime(now)}. Have a good day!`;
+      record = { id: saved.id, status: saved.status, remarks: saved.remarks, checkInAt: saved.checkInAt, checkOutAt: saved.checkOutAt, source: saved.source };
+    } else if (action === 'OUT') {
+      if (!record?.checkInAt) return bad('Mark yourself present first.', 400);
+      if (record.checkOutAt) return bad(`You already checked out today at ${formatOfficeTime(record.checkOutAt)}.`, 409);
+      await closeOpen();
+      const day = await computeDay(emp.id, { checkInAt: record.checkInAt, checkOutAt: now }, now, dateKey);
+      const ev = day.evaluation;
+      const status = ev.status || 'PRESENT';
+      const auto = `In ${formatOfficeTime(record.checkInAt)} · Out ${formatOfficeTime(now)} · in office ${formatMinutes(ev.spanMinutes)} · lunch ${day.lunch.used}m · break ${day.break.used}m · net work ${formatMinutes(ev.netMinutes)}`;
+      const remarks = record.remarks && !record.remarks.startsWith('Self check-in') && record.source !== 'SELF' ? `${record.remarks} · ${auto}` : auto;
+      await prisma.attendanceRecord.update({
+        where: { id: record.id },
+        data: { checkOutAt: now, status, lunchMinutes: day.lunch.used, breakMinutes: day.break.used, workedMinutes: ev.netMinutes, source: 'SELF', remarks },
+      });
+      await auditLog({
+        actorId: user.id, action: 'UPDATE', entityType: 'EmployeeAttendance', entityId: record.id,
+        summary: `Self attendance: checked out at ${formatOfficeTime(now)} (${status}, net ${formatMinutes(ev.netMinutes)})`,
+        after: { date: dateKey, checkOutAt: now.toISOString(), status, lunchMinutes: day.lunch.used, breakMinutes: day.break.used, workedMinutes: ev.netMinutes },
+      });
+      message = status === 'PRESENT'
+        ? `Checked out at ${formatOfficeTime(now)} — full day complete (${formatMinutes(ev.spanMinutes)} in office, ${formatMinutes(ev.netMinutes)} net work).`
+        : status === 'LATE'
+          ? `Checked out at ${formatOfficeTime(now)} — recorded LATE (marked late by ${ev.arrivedLateBy}m${ev.complete ? '' : `, ${formatMinutes(Math.max(ev.spanShortBy, ev.netShortBy))} short of a full day`}).`
+          : `Checked out at ${formatOfficeTime(now)} — short of a full day: ${ev.spanShortBy ? `${formatMinutes(ev.spanShortBy)} short of 8h in office` : ''}${ev.spanShortBy && ev.netShortBy ? ' and ' : ''}${ev.netShortBy ? `${formatMinutes(ev.netShortBy)} short of 7h net work` : ''}.`;
+      record = { ...record, checkOutAt: now, status };
+    } else {
+      // Lunch / break marks: only while checked in and not yet checked out.
+      const isLunch = action.startsWith('LUNCH');
+      const starting = action.endsWith('_START');
+      const label = isLunch ? 'Lunch' : 'Break';
+      if (!record?.checkInAt) return bad('Mark yourself present first.', 400);
+      if (record.checkOutAt) return bad(`You have already checked out today at ${formatOfficeTime(record.checkOutAt)}.`, 409);
+
+      if (starting) {
+        const open = await (prisma as any).breakRecord.findFirst({ where: { employeeId: emp.id, endedAt: null }, orderBy: { startedAt: 'desc' } });
+        if (open) {
+          return bad(open.type === 'LUNCH' ? 'Your lunch is already running — mark lunch end when you are back first.' : 'A break is already running — mark break end first.', 409);
+        }
+        const day = await computeDay(emp.id, record, now, dateKey);
+        const bucket = isLunch ? day.lunch : day.break;
+        if (bucket.remaining <= 0) {
+          return bad(`${label} allowance for today is used up (${bucket.used} of ${bucket.allowance} min).${bucket.over ? ` You are ${bucket.over} min over.` : ''}`, 400);
+        }
+        const row = await (prisma as any).breakRecord.create({ data: { employeeId: emp.id, type: isLunch ? 'LUNCH' : 'BREAK', startedAt: now } });
+        await auditLog({ actorId: user.id, action: 'CREATE', entityType: 'BreakRecord', entityId: row.id, summary: `${label} started (self attendance)`, after: { employeeId: emp.id, type: isLunch ? 'LUNCH' : 'BREAK' } });
+        message = `${label} started at ${formatOfficeTime(now)} — ${bucket.remaining} min of ${label.toLowerCase()} left today. Mark ${label.toLowerCase()} end when you are back.`;
+      } else {
+        const open = await (prisma as any).breakRecord.findFirst({
+          where: { employeeId: emp.id, endedAt: null, ...(isLunch ? { type: 'LUNCH' } : { type: { not: 'LUNCH' } }) },
+          orderBy: { startedAt: 'desc' },
+        });
+        if (!open) return bad(`No ${label.toLowerCase()} is running.`, 400);
+        if (new Date(open.startedAt) < dayStart) {
+          // started on an earlier day: close it without counting towards today
+          await (prisma as any).breakRecord.update({ where: { id: open.id }, data: { endedAt: now } });
+          message = `An old ${label.toLowerCase()} from an earlier day was closed.`;
+        } else {
+          await (prisma as any).breakRecord.update({ where: { id: open.id }, data: { endedAt: now } });
+          const day = await computeDay(emp.id, record, now, dateKey);
+          const bucket = isLunch ? day.lunch : day.break;
+          await prisma.attendanceRecord.update({
+            where: { id: record.id },
+            data: { lunchMinutes: day.lunch.used, breakMinutes: day.break.used, workedMinutes: day.evaluation.netMinutes, source: 'SELF' },
+          });
+          await auditLog({ actorId: user.id, action: 'UPDATE', entityType: 'BreakRecord', entityId: open.id, summary: `${label} ended (self attendance)`, after: { employeeId: emp.id, minutes: bucket.sessions[bucket.sessions.length - 1]?.minutes } });
+          const usedNow = bucket.sessions[bucket.sessions.length - 1]?.minutes ?? 0;
+          message = bucket.over > 0
+            ? `${label} ended — this one was ${formatMinutes(usedNow)}; today's ${label.toLowerCase()} total is ${bucket.used}m, ${bucket.over} min over the ${bucket.allowance}-min allowance.`
+            : `${label} ended — ${formatMinutes(usedNow)} taken. ${bucket.remaining} min of ${label.toLowerCase()} left today.`;
+        }
+      }
+    }
+
+    const today = await buildState(emp.id, now);
+    return ok({ message, today });
+  } catch (e) {
+    return handleApiError(e);
+  }
+}

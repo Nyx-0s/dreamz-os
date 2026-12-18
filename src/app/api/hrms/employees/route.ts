@@ -10,13 +10,20 @@ const schema = z.object({ firstName: z.string().min(1), lastName: z.string().opt
 export async function GET() {
   try {
     // allow HRMS or academy to read employees for teacher assignment
-    const { getSessionUser, hasPermission, isManagerRole } = await import('@/lib/rbac');
+    const { getSessionUser, hasPermission, isHrAdmin, scopedEmployeeIds } = await import('@/lib/rbac');
     const user = await getSessionUser();
     if (!user) throw new Error('UNAUTHORIZED');
     if (!hasPermission(user, 'hrms.*') && !hasPermission(user, 'academy.*')) throw new Error('FORBIDDEN');
-    const sensitive = isManagerRole(user) && hasPermission(user, 'hrms.*');
+    const sensitive = isHrAdmin(user) && hasPermission(user, 'hrms.*');
+    // Non-HR-admin HRMS users (Team Leader / Employee) only see themselves and (for Team Leaders) their team/department.
+    // Academy-only users keep the full picker (basic fields, no sensitive columns) for batch teacher assignment.
+    const where: any = { deletedAt: null };
+    if (hasPermission(user, 'hrms.*')) {
+      const ids = await scopedEmployeeIds(user);
+      if (ids !== null) where.id = { in: ids };
+    }
     const employees = await prisma.employee.findMany({
-      where: { deletedAt: null },
+      where,
       orderBy: { createdAt: 'desc' },
       take: 200,
       select: {

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, ownedWhere } from '@/lib/rbac';
+import { requirePermission, crmScopeWhere, canAssignWork } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const createSchema = z.object({
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     const status = searchParams.get('status') || undefined;
     const vertical = searchParams.get('vertical') || undefined;
     const q = searchParams.get('q') || undefined;
-    const scope = ownedWhere(user) as any;
+    const scope = (await crmScopeWhere(user)) as any;
     const and: any[] = [{ deletedAt: null }, scope];
     if (status) and.push({ status });
     if (vertical) and.push({ vertical });
@@ -48,6 +48,15 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const data = parsed.data;
 
+    // Ownership on create: default to the creator. Assigning the new lead to someone else is a
+    // manager / Team Leader action, and the assignee must be an active account.
+    const ownerId = data.ownerId || user.id;
+    if (ownerId !== user.id) {
+      if (!canAssignWork(user)) return bad('You can only create leads for yourself. Ask a manager or Team Leader to assign leads to others.', 403);
+      const assignee = await prisma.user.findFirst({ where: { id: ownerId, deletedAt: null, status: 'ACTIVE' }, select: { id: true } });
+      if (!assignee) return bad('Owner not found or not active', 400);
+    }
+
     // simple dedupe by phone or email
     let person = await prisma.person.findFirst({
       where: { deletedAt: null, OR: [ { phone: data.phone }, ...(data.email ? [{ email: data.email }] : []) ] },
@@ -66,7 +75,7 @@ export async function POST(req: NextRequest) {
       data: {
         personId: person.id,
         sourceId,
-        ownerId: data.ownerId || user.id,
+        ownerId,
         vertical: data.vertical,
         status: 'NEW',
         interestedService: data.interestedService,
@@ -76,6 +85,9 @@ export async function POST(req: NextRequest) {
     });
 
     await auditLog({ actorId: user.id, action: 'CREATE', entityType: 'Lead', entityId: lead.id, summary: `Created lead ${person.firstName} ${person.lastName || ''}`, after: { leadId: lead.id, vertical: lead.vertical } });
+    // "Leads aate hi": run enabled new-lead automations (WhatsApp message, AI qualification call).
+    // Never blocks lead creation; per-rule outcomes are stored as AUTOMATION_RUN audit entries.
+    try { const { onLeadCreated } = await import('@/lib/lead-automation'); await onLeadCreated(lead.id); } catch { /* ignore */ }
     return ok({ lead }, 201);
   } catch (e) { return handleApiError(e); }
 }

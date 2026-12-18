@@ -3,11 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, hasPermission, isManagerRole } from '@/lib/rbac';
 
-const DEFAULTS: Record<string, number> = { CASUAL: 12, SICK: 10, EARNED: 15, UNPAID: 365 };
-function daysBetween(start: Date, end: Date) {
-  const ms = 24*60*60*1000;
-  return Math.max(1, Math.round((new Date(end).getTime() - new Date(start).getTime()) / ms) + 1);
-}
+import { LEAVE_POLICY, getPaidLeaveSummary, policyBlurb } from '@/lib/leave-policy';
 
 export async function GET(req: NextRequest) {
   try {
@@ -17,16 +13,21 @@ export async function GET(req: NextRequest) {
 
     let employee = null as any;
     if (requestedEmployeeId) {
-      // Only HR/admin/manager can view another employee's self-service record.
-      if (!hasPermission(user, 'hrms.*') && !isManagerRole(user)) return bad('Forbidden', 403);
-      employee = await prisma.employee.findUnique({ where: { id: requestedEmployeeId }, include: { manager: true } });
+      // Cross-employee self-service view: HR admins see all, Team Leaders only their team/department.
+      const { canManageEmployee } = await import('@/lib/rbac');
+      if (!(await canManageEmployee(user, requestedEmployeeId, { allowSelf: true }))) return bad('Forbidden', 403);
+      employee = await prisma.employee.findUnique({ where: { id: requestedEmployeeId }, include: { manager: true, user: { select: { id: true } } } });
     } else {
-      employee = await prisma.employee.findFirst({ where: { userId: user.id }, include: { manager: true } });
+      employee = await prisma.employee.findFirst({ where: { userId: user.id }, include: { manager: true, user: { select: { id: true } } } });
     }
     if (!employee) return ok({ employee: null, message: 'No employee profile is linked to this account.' });
 
-    // If not HR/admin, ensure the resolved employee belongs to the session user.
-    if (!hasPermission(user, 'hrms.*') && !isManagerRole(user) && employee.userId !== user.id) return bad('Forbidden', 403);
+    // Final ownership guard: never return another person's records unless the scope check above allowed it.
+    if (employee.userId !== user.id) {
+      const { canManageEmployee } = await import('@/lib/rbac');
+      if (!(await canManageEmployee(user, employee.id, { allowSelf: true }))) return bad('Forbidden', 403);
+    }
+    delete (employee as any).user;
 
     const year = new Date().getFullYear();
     const [attendance, leaves, payslips, docs, policies, approvedLeaves] = await Promise.all([
@@ -38,17 +39,15 @@ export async function GET(req: NextRequest) {
       prisma.leaveRequest.findMany({ where: { employeeId: employee.id, status: 'APPROVED', startDate: { gte: new Date(`${year}-01-01`), lt: new Date(`${year+1}-01-01`) } } }),
     ]);
 
-    const used: Record<string, number> = {};
-    for (const l of approvedLeaves) { used[l.type] = (used[l.type] || 0) + daysBetween(l.startDate, l.endDate); }
-    const balances = Object.keys(DEFAULTS).map((leaveType) => {
-      const allowance = DEFAULTS[leaveType];
-      const usedDays = used[leaveType] || 0;
-      return { leaveType, year, allowance, usedDays, remaining: leaveType === 'UNPAID' ? null : Math.max(0, allowance - usedDays) };
-    });
+    const summary = await getPaidLeaveSummary(employee.id, year);
+    const balances = [{ leaveType: LEAVE_POLICY.label, code: LEAVE_POLICY.leaveType, year, allowance: summary.allowance, accruedThisYear: summary.accruedThisYear, carryForward: summary.carryForward, usedDays: summary.usedDays, remaining: summary.remaining }];
+    const leavePolicy = { ...summary.policy, blurb: policyBlurb() };
 
     return ok({
       employee: { id: employee.id, name: `${employee.firstName} ${employee.lastName || ''}`.trim(), email: employee.email, department: employee.department, designation: employee.designation, status: employee.status, manager: employee.manager ? { id: employee.manager.id, name: `${employee.manager.firstName} ${employee.manager.lastName || ''}`.trim() } : null },
       balances,
+      leavePolicy,
+      leaveSummary: summary,
       attendance,
       leaves,
       payslips: payslips.map(i => ({ id: i.id, payslipNo: `PS-${i.id.slice(0,8).toUpperCase()}`, periodStart: i.payrollRun.periodStart, periodEnd: i.payrollRun.periodEnd, grossAmount: i.grossAmount, deductions: i.deductions, netAmount: i.netAmount, status: i.status, payments: i.payments })),

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, assertRecordAccess } from '@/lib/rbac';
+import { requirePermission, assertRecordAccess, assertCrmRecordAccess } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const updateSchema = z.object({
@@ -18,9 +18,9 @@ const updateSchema = z.object({
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('crm.*');
-    const lead = await prisma.lead.findUnique({ where: { id: params.id }, include: { person: true, owner: true, source: true, campaign: true, interactions: { orderBy: { occurredAt: 'desc' }, take: 50 }, tasks: { orderBy: { createdAt: 'desc' } }, cases: { include: { currentStage: true, pipeline: true } } } });
+    const lead = await prisma.lead.findUnique({ where: { id: params.id }, include: { person: true, owner: true, source: true, campaign: true, interactions: { orderBy: { occurredAt: 'desc' }, take: 50 }, aiCalls: { orderBy: { createdAt: 'desc' }, take: 5 }, tasks: { orderBy: { createdAt: 'desc' } }, cases: { include: { currentStage: true, pipeline: true } } } });
     if (!lead || lead.deletedAt) return bad('Lead not found', 404);
-    assertRecordAccess(user, lead.ownerId);
+    await assertCrmRecordAccess(user, lead.ownerId);
     return ok({ lead });
   } catch (e) { return handleApiError(e); }
 }
@@ -35,7 +35,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const before = await prisma.lead.findUnique({ where: { id: params.id } });
     if (!before) return bad('Lead not found', 404);
-    assertRecordAccess(user, before.ownerId);
+    await assertCrmRecordAccess(user, before.ownerId);
     const data: any = { ...parsed.data };
     // only managers can reassign ownership
     if (data.ownerId !== undefined && data.ownerId !== before.ownerId) {
@@ -56,7 +56,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     const user = await requirePermission('crm.*');
     const before = await prisma.lead.findUnique({ where: { id: params.id } });
     if (!before) return bad('Lead not found', 404);
-    assertRecordAccess(user, before.ownerId);
+    await assertCrmRecordAccess(user, before.ownerId);
     await prisma.lead.update({ where: { id: params.id }, data: { deletedAt: new Date(), status: 'ARCHIVED' } });
     await auditLog({ actorId: user.id, action: 'ARCHIVE', entityType: 'Lead', entityId: params.id, summary: `Archived lead ${params.id}`, before });
     return ok({ success: true });

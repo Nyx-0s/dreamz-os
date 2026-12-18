@@ -97,11 +97,16 @@ model User {
   email                  String                  @unique
   name                   String
   passwordHash           String
+  // Additive password policy (2026-12-17): admins issue temporary passwords that must be rotated on first sign-in.
+  mustChangePassword     Boolean                 @default(false)
+  passwordChangedAt      DateTime?
   status                 UserStatus              @default(ACTIVE)
   orgUnitId              String?
   orgUnit                OrganizationUnit?       @relation(fields: [orgUnitId], references: [id])
   employee               Employee?
   roles                  UserRole[]
+  // Per-user permission grants: extra permissions for this one person, on top of their role bundle.
+  permissions            UserPermission[]
   ownedLeads             Lead[]                  @relation("LeadOwner")
   ownedCases             CaseRecord[]            @relation("CaseOwner")
   assignedTasks          Task[]                  @relation("TaskAssignee")
@@ -113,6 +118,9 @@ model User {
   automationRuleSettings AutomationRuleSetting[] @relation("AutomationRuleUpdatedBy")
   sentMessages           InternalMessage[]       @relation("MessageSender")
   receivedMessages       InternalMessage[]       @relation("MessageRecipient")
+  conversationMemberships ConversationMember[]     @relation("ConversationMemberships")
+  createdConversations   Conversation[]          @relation("ConversationCreatedBy")
+  chatMessages           ChatMessage[]           @relation("ChatMessagesSent")
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
   deletedAt              DateTime?
@@ -134,6 +142,20 @@ model Permission {
   key         String           @unique // e.g. crm.leads.read
   description String?
   roles       RolePermission[]
+  users       UserPermission[]
+}
+
+/// Direct grant of one permission to one user (additive to what their roles already give).
+model UserPermission {
+  userId       String
+  permissionId String
+  grantedById  String?
+  createdAt    DateTime @default(now())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permissionId])
+  @@index([permissionId])
 }
 
 model RolePermission {
@@ -232,12 +254,67 @@ model Lead {
   interactions      Interaction[]
   tasks             Task[]
   cases             CaseRecord[]
+  // AI qualification call result (filled by the AI-call callback)
+  aiQualified       Boolean           @default(false)
+  aiIntent          String?
+  aiSummary         String?
+  aiRequirements    String?
+  aiCallStatus      String? // QUEUED | NOT_CONFIGURED | DISPATCHED | COMPLETED | FAILED
+  aiUpdatedAt       DateTime?
+  intakeEvents      LeadIntakeEvent[]
+  aiCalls           AiCallRequest[]
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   deletedAt         DateTime?
 
   @@index([vertical, status])
   @@index([ownerId])
+  @@index([aiQualified])
+}
+
+// One row per webhook delivery from Meta Lead Ads / Google Ads lead forms (idempotency + trace).
+model LeadIntakeEvent {
+  id         String   @id @default(uuid())
+  provider   String // META | GOOGLE
+  externalId String // Meta leadgen_id or Google lead_id
+  status     String // IMPORTED | DUPLICATE | PENDING | NEEDS_CREDENTIALS | FAILED
+  detail     String?
+  leadId     String?
+  lead       Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  payload    Json?
+  createdAt  DateTime @default(now())
+
+  @@unique([provider, externalId])
+  @@index([createdAt])
+}
+
+// An AI qualification call for a lead: requested by automation/manual, completed by the provider callback.
+model AiCallRequest {
+  id              String    @id @default(uuid())
+  leadId          String
+  lead            Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  phone           String
+  status          String    @default("QUEUED") // QUEUED | NOT_CONFIGURED | DISPATCHED | COMPLETED | FAILED
+  provider        String?
+  externalId      String?
+  summary         String?
+  requirements    String?
+  intent          String?
+  score           Int?
+  qualified       Boolean?
+  recordingUrl    String?
+  transcript      String?
+  durationSeconds Int?
+  error           String?
+  autoQualify     Boolean   @default(true)
+  requestedAt     DateTime  @default(now())
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([leadId])
+  @@index([status])
+  @@index([externalId])
 }
 
 model Interaction {
@@ -583,9 +660,17 @@ model AttendanceRecord {
   date         DateTime
   status       AttendanceStatus
   remarks      String?
+  // Self check-in / check-out (office hours policy). HR-marked rows leave these empty.
+  checkInAt    DateTime?
+  checkOutAt   DateTime?
+  lunchMinutes Int?
+  breakMinutes Int?
+  workedMinutes Int? // net working minutes = (out - in) - lunch - break
+  source       String? // SELF = marked by the employee from their own login
   createdAt    DateTime         @default(now())
 
   @@index([date])
+  @@index([employeeId, date])
 }
 
 model AssessmentResult {
@@ -957,6 +1042,46 @@ model InternalMessage {
 
   @@index([recipientId, createdAt])
   @@index([senderId, createdAt])
+}
+
+model Conversation {
+  id          String               @id @default(uuid())
+  type        String               @default("DIRECT") // DIRECT | GROUP
+  name        String?
+  directKey   String?              @unique // "userA:userB" (sorted) for DIRECT chats; null for groups
+  createdById String?
+  createdBy   User?                @relation("ConversationCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  members     ConversationMember[]
+  messages    ChatMessage[]
+
+  @@index([updatedAt])
+}
+
+model ConversationMember {
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation("ConversationMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime?
+  joinedAt       DateTime     @default(now())
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation("ChatMessagesSent", fields: [senderId], references: [id])
+  body           String
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
 }
 
 model AutomationRuleSetting {

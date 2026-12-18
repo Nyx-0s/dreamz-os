@@ -1,6 +1,7 @@
 'use client';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { playPageFlip } from '@/lib/sound';
 
 export function PageFlip() {
   const pathname = usePathname();
@@ -14,7 +15,8 @@ export function PageFlip() {
     if (prev && prev !== pathname) {
       setKey((k) => k + 1);
       setFlipping(true);
-      const t = setTimeout(() => setFlipping(false), 1350);
+      playPageFlip();
+      const t = setTimeout(() => setFlipping(false), 520);
       return () => clearTimeout(t);
     }
   }, [pathname]);

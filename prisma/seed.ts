@@ -1,5 +1,11 @@
+import { loadEnvFile } from '../scripts/lib/env';
+import { employeeEmailFromName } from '../src/lib/employee-email';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+
+// `tsx prisma/seed.ts` does not read .env on its own (the Prisma CLI does); load it the same
+// way the other scripts do, without overriding variables that are already set.
+loadEnvFile();
 
 const prisma = new PrismaClient();
 
@@ -36,12 +42,13 @@ async function main() {
   }
 
   const pwd = await bcrypt.hash('Password@123', 10);
+  // Employee email policy: each login is the person's own name — firstname.lastname@dreams.local.
   const users = [
-    { email: 'admin@dreamz.local', name: 'System Admin', role: 'Super Admin' },
-    { email: 'md@dreamz.local', name: 'Managing Director', role: 'MD' },
-    { email: 'counsellor@dreamz.local', name: 'Priya Counsellor', role: 'Counsellor' },
-    { email: 'hr@dreamz.local', name: 'HR Manager', role: 'HR Manager' },
-    { email: 'finance@dreamz.local', name: 'Finance Manager', role: 'Finance' },
+    { email: employeeEmailFromName('System Admin'), name: 'System Admin', role: 'Super Admin' },
+    { email: employeeEmailFromName('Rakesh Sharma'), name: 'Rakesh Sharma', role: 'MD' },
+    { email: employeeEmailFromName('Priya Sharma'), name: 'Priya Sharma', role: 'Counsellor' },
+    { email: employeeEmailFromName('Neha Gupta'), name: 'Neha Gupta', role: 'HR Manager' },
+    { email: employeeEmailFromName('Sanjay Bansal'), name: 'Sanjay Bansal', role: 'Finance' },
   ];
   for (const u of users) {
     const user = await prisma.user.upsert({ where: { email: u.email }, update: { name: u.name, passwordHash: pwd, status: 'ACTIVE' }, create: { email: u.email, name: u.name, passwordHash: pwd, status: 'ACTIVE' } });
@@ -70,8 +77,8 @@ async function main() {
     }
   }
 
-  const admin = await prisma.user.findUnique({ where: { email: 'admin@dreamz.local' } });
-  const counsellor = await prisma.user.findUnique({ where: { email: 'counsellor@dreamz.local' } });
+  const admin = await prisma.user.findUnique({ where: { email: employeeEmailFromName('System Admin') } });
+  const counsellor = await prisma.user.findUnique({ where: { email: employeeEmailFromName('Priya Sharma') } });
 
   const person = await prisma.person.upsert({ where: { id: 'person-demo-1' }, update: {}, create: { id: 'person-demo-1', firstName: 'Aman', lastName: 'Sharma', email: 'aman.student@example.com', phone: '9999900001', city: 'Rohtak', state: 'Haryana', country: 'India' } });
   const person2 = await prisma.person.upsert({ where: { id: 'person-demo-2' }, update: {}, create: { id: 'person-demo-2', firstName: 'Neha', lastName: 'Verma', email: 'neha.student@example.com', phone: '9999900002', city: 'Rohtak', state: 'Haryana', country: 'India' } });
@@ -87,11 +94,11 @@ async function main() {
   }
 
   const course = await prisma.course.upsert({ where: { id: 'course-ielts' }, update: {}, create: { id: 'course-ielts', name: 'IELTS General', category: 'IELTS', description: 'IELTS preparation', durationWeeks: 8, feeAmount: 15000, isActive: true } });
-  const emp = await prisma.employee.upsert({ where: { id: 'emp-teacher-1' }, update: {}, create: { id: 'emp-teacher-1', employeeCode: 'DZ-EMP-001', firstName: 'Rohit', lastName: 'Trainer', email: 'trainer@dreamz.local', department: 'Language Academy', designation: 'IELTS Trainer', status: 'ACTIVE', joinDate: new Date('2025-01-10') } });
+  const emp = await prisma.employee.upsert({ where: { id: 'emp-teacher-1' }, update: {}, create: { id: 'emp-teacher-1', employeeCode: 'DZ-EMP-001', firstName: 'Rohit', lastName: 'Trainer', email: 'rohit.trainer@dreams.local', department: 'Language Academy', designation: 'IELTS Trainer', status: 'ACTIVE', joinDate: new Date('2025-01-10') } });
   const batch = await prisma.batch.upsert({ where: { id: 'batch-ielts-1' }, update: {}, create: { id: 'batch-ielts-1', courseId: course.id, name: 'IELTS Morning Batch A', teacherId: emp.id, startDate: new Date('2026-04-01'), capacity: 20, status: 'ACTIVE' } });
   await prisma.enrollment.upsert({ where: { personId_batchId: { personId: person2.id, batchId: batch.id } }, update: {}, create: { personId: person2.id, batchId: batch.id, status: 'ACTIVE', feeAmount: 15000 } });
 
-  await prisma.employee.upsert({ where: { id: 'emp-hr-1' }, update: {}, create: { id: 'emp-hr-1', employeeCode: 'DZ-EMP-002', firstName: 'HR', lastName: 'Manager', email: 'hr@dreamz.local', department: 'HR', designation: 'HR Manager', status: 'ACTIVE', joinDate: new Date('2024-06-01') } });
+  await prisma.employee.upsert({ where: { id: 'emp-hr-1' }, update: {}, create: { id: 'emp-hr-1', employeeCode: 'DZ-EMP-002', firstName: 'Neha', lastName: 'Gupta', email: 'neha.gupta@dreams.local', department: 'HR', designation: 'HR Manager', status: 'ACTIVE', joinDate: new Date('2024-06-01') } });
 
   await prisma.charge.upsert({ where: { id: 'charge-demo-1' }, update: {}, create: { id: 'charge-demo-1', description: 'IELTS Course Fee - Neha Verma', amount: 15000, currency: 'INR', status: 'PARTIAL' } });
   const pay = await prisma.payment.upsert({ where: { id: 'pay-demo-1' }, update: {}, create: { id: 'pay-demo-1', personId: person2.id, amount: 5000, currency: 'INR', mode: 'CASH', status: 'RECEIVED', reference: 'RCPT-001', notes: 'Synthetic payment' } });

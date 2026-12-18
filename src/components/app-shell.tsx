@@ -2,48 +2,139 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tilt3D } from '@/components/tilt-3d';
 import { BackgroundScene } from '@/components/background-scene';
 import { PageFlip } from '@/components/page-flip';
 import { GlobalSearch } from '@/components/global-search';
+import { SoundToggle } from '@/components/sound-toggle';
+import { PassportEmblem } from '@/components/passport-emblem';
+import { DesktopNotifications } from '@/components/desktop-notifications';
 
-const nav = [
+type NavItem = { href: string; label: string; short: string; need?: string[]; anyRole?: string[] };
+
+const nav: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', short: 'HQ' },
   { href: '/workspace', label: 'Workspace', short: 'WRK' },
   { href: '/my-workspace', label: 'My Workspace', short: 'ME' },
-  { href: '/leads', label: 'CRM', short: 'CRM' },
-  { href: '/dedupe', label: 'Dedupe', short: 'DUP' },
-  { href: '/calls', label: 'Calls', short: 'CAL' },
+  { href: '/leads', label: 'CRM', short: 'CRM', need: ['crm.*'] },
+  { href: '/dedupe', label: 'Dedupe', short: 'DUP', need: ['crm.*'] },
+  { href: '/calls', label: 'Calls', short: 'CAL', need: ['calls.*', 'calls.read', 'hrms.*', 'reports.*'] },
   { href: '/messages', label: 'Messages', short: 'MSG' },
   { href: '/notifications', label: 'Notifications', short: 'NTF' },
-  { href: '/reports', label: 'Reports', short: 'RPT' },
-  { href: '/pipelines', label: 'Pipelines', short: 'PIPE' },
-  { href: '/immigration', label: 'Immigration', short: 'IMM' },
-  { href: '/academy', label: 'Academy', short: 'ACA' },
-  { href: '/mbbs', label: 'MBBS', short: 'MBBS' },
-  { href: '/education', label: 'Education', short: 'EDU' },
-  { href: '/infra', label: 'Infra', short: 'INF' },
-  { href: '/foundation', label: 'Foundation', short: 'FND' },
-  { href: '/hrms', label: 'HRMS', short: 'HR' },
-  { href: '/finance', label: 'Finance', short: 'FIN' },
-  { href: '/documents', label: 'Documents', short: 'DOC' },
-  { href: '/audit', label: 'Audit Explorer', short: 'AUD' },
+  { href: '/reports', label: 'Reports', short: 'RPT', need: ['reports.*'] },
+  { href: '/pipelines', label: 'Pipelines', short: 'PIPE', need: ['pipelines.*', 'crm.*'] },
+  { href: '/immigration', label: 'Immigration', short: 'IMM', need: ['immigration.*', 'crm.*'] },
+  { href: '/academy', label: 'Academy', short: 'ACA', need: ['academy.*'] },
+  { href: '/mbbs', label: 'MBBS', short: 'MBBS', need: ['mbbs.*'] },
+  { href: '/education', label: 'Education', short: 'EDU', need: ['education.*'] },
+  { href: '/infra', label: 'Infra', short: 'INF', need: ['infra.*'] },
+  { href: '/foundation', label: 'Foundation', short: 'FND', need: ['foundation.*'] },
+  { href: '/hrms', label: 'HRMS', short: 'HR', need: ['hrms.*'], anyRole: ['Team Leader', 'Operations Manager', 'HR Manager'] },
+  { href: '/finance', label: 'Finance', short: 'FIN', need: ['finance.*'] },
+  { href: '/documents', label: 'Documents', short: 'DOC', need: ['documents.*'] },
+  { href: '/audit', label: 'Audit Explorer', short: 'AUD', need: ['settings.*', 'admin.*'], anyRole: ['HR Manager'] },
   { href: '/settings', label: 'Settings', short: 'SET' },
 ];
 
-export function AppShell({ children, user }: { children: React.ReactNode; user: { name?: string | null; email?: string | null; roles?: string[] } }) {
+function hasPerm(user: { roles?: string[]; permissions?: string[] }, permission: string) {
+  const roles = user.roles || [];
+  const perms = user.permissions || [];
+  if (roles.includes('Super Admin')) return true;
+  if (perms.includes('*') || perms.includes(permission)) return true;
+  const [scope] = permission.split('.');
+  return perms.includes(`${scope}.*`);
+}
+
+function visibleNav(user: { roles?: string[]; permissions?: string[] }) {
+  const roles = user.roles || [];
+  return nav.filter((item) => {
+    const byPerm = !item.need || item.need.some((p) => hasPerm(user, p));
+    const byRole = !!item.anyRole && item.anyRole.some((r) => roles.includes(r));
+    return byPerm || byRole;
+  });
+}
+
+export function AppShell({ children, user }: { children: React.ReactNode; user: { name?: string | null; email?: string | null; roles?: string[]; permissions?: string[] } }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
-  const active = nav.find((n) => pathname === n.href || pathname.startsWith(n.href + '/')) || nav[0];
+  const indexButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const items = useMemo(() => visibleNav(user), [user]);
+  const active = items.find((n) => pathname === n.href || pathname.startsWith(n.href + '/')) || items[0] || nav[0];
+  const pageNo = Math.max(1, nav.findIndex((n) => n.href === active.href) + 1);
+
   useEffect(() => {
-    fetch('/api/notifications?unread=1').then(r=>r.json()).then(d=>setUnread(Number(d.unreadCount||0))).catch(()=>{});
+    let cancelled = false;
+    fetch('/api/notifications?unread=1').then((r) => (r.ok ? r.json() : null)).then((d) => { if (!cancelled && d) setUnread(Number(d.unreadCount || 0)); }).catch(() => {});
+    return () => { cancelled = true; };
   }, [pathname]);
+
+  useEffect(() => { setOpen(false); }, [pathname]);
+
+  // Mobile passport index: lock page scroll while it is open, close on Escape, and
+  // close automatically if the window grows back to the desktop layout.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('ps-index-open', open);
+    if (!open) return () => { root.classList.remove('ps-index-open'); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        indexButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const focusTimer = window.setTimeout(() => drawerRef.current?.querySelector<HTMLElement>('[data-drawer-close]')?.focus(), 80);
+    let mq: MediaQueryList | null = null;
+    const onWide = () => { if (mq?.matches) setOpen(false); };
+    try {
+      mq = window.matchMedia('(min-width: 1101px)');
+      mq.addEventListener('change', onWide);
+    } catch { /* older browsers: no auto-close on resize */ }
+    return () => {
+      root.classList.remove('ps-index-open');
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKey);
+      try { mq?.removeEventListener('change', onWide); } catch { /* ignore */ }
+    };
+  }, [open]);
+
+  function closeIndex() {
+    setOpen(false);
+    indexButtonRef.current?.focus();
+  }
+
   return (
-    <div className="min-h-screen bg-[#0c1220] p-3 md:p-6 flex items-center justify-center relative overflow-hidden">
+    <div className="passport-root min-h-screen bg-[#0c1220] p-3 md:p-6 flex items-center justify-center relative overflow-hidden">
       <BackgroundScene />
       <Tilt3D />
+      <DesktopNotifications />
+
+      {/* Mobile top bar (shown ≤1100px; on desktop the passport cover holds this information). */}
+      <header className="ps-mobilebar">
+        <button
+          ref={indexButtonRef}
+          type="button"
+          className="ps-bar-btn"
+          onClick={() => setOpen(true)}
+          aria-label={`Open passport index — ${items.length} sections`}
+          aria-expanded={open}
+          aria-controls="ps-index"
+        >
+          <span className="ps-bar-glyph" aria-hidden="true">☰</span>
+        </button>
+        <div className="ps-mobilebar-titles">
+          <div className="ps-mobilebar-org">DREAMZ POWER · PASSPORT</div>
+          <div className="ps-mobilebar-page">{active.label}</div>
+        </div>
+        <Link href="/notifications" className="ps-bar-btn" aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ''}`}>
+          <span aria-hidden="true">🔔</span>
+          {unread > 0 && <span className="ps-unread">{unread > 99 ? '99+' : unread}</span>}
+        </Link>
+      </header>
+
       <div className="passport-shell">
         <div className="passport-cover">
           <div className="passport-cover-stripe top" />
@@ -71,7 +162,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
             </div>
 
             <div className="passport-cover-bottom">
-              <div className="passport-stamp">AUTHORIZED<br/>ACCESS</div>
+              <div className="passport-stamp">AUTHORIZED<br />ACCESS</div>
               <div className="passport-mini-note">
                 <div className="text-[9px] tracking-[0.2em] uppercase text-[#d8d8c8]">Current page</div>
                 <div className="text-sm font-semibold text-[#f5f2d8] mt-1">{active.label}</div>
@@ -90,13 +181,15 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
                   <div className="passport-micro">DREAMZ OS / OFFICIAL RECORD</div>
                   <div className="passport-page-title">{active.label}</div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 md:gap-3">
                   <GlobalSearch />
-                  <Link href="/notifications" className="relative passport-search-btn" title="Notifications">
-                    <span>🔔</span><span className="hidden md:inline">Alerts</span>
+                  <Link href="/notifications" className="relative passport-search-btn" title="Notifications" aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ''}`}>
+                    <span aria-hidden>🔔</span><span className="hidden md:inline">Alerts</span>
                     {unread > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#7a1f2d] text-white text-[10px] leading-[18px] text-center">{unread > 99 ? '99+' : unread}</span>}
                   </Link>
-                  <div className="passport-page-no">PAGE {String(nav.findIndex(n=>n.href===active.href)+1).padStart(2,'0')}</div>
+                  <SoundToggle />
+                  <Link href="/change-password" className="passport-search-btn hidden sm:inline-flex" title="Change password">Password</Link>
+                  <div className="passport-page-no hidden sm:block">PAGE {String(pageNo).padStart(2, '0')}</div>
                 </div>
               </div>
               <div className="passport-watermark">DREAMZ POWER</div>
@@ -108,12 +201,11 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
           </div>
 
           <div className="passport-bookmarks">
-            <button className="md:hidden passport-mobile-tab" onClick={()=>setOpen(!open)}>{open ? 'Close index' : 'Open index'}</button>
-            <div className={`passport-bookmarks-list ${open ? 'open' : ''}`}>
-              {nav.map((item) => {
+            <div className="passport-bookmarks-list">
+              {items.map((item) => {
                 const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
                 return (
-                  <Link key={item.href} href={item.href} onClick={()=>setOpen(false)} className={`passport-bookmark ${isActive ? 'active' : ''}`}>
+                  <Link key={item.href} href={item.href} className={`passport-bookmark ${isActive ? 'active' : ''}`} aria-current={isActive ? 'page' : undefined}>
                     <span className="passport-bookmark-dot" />
                     <span className="passport-bookmark-label">{item.short}</span>
                     <span className="passport-bookmark-full">{item.label}</span>
@@ -121,6 +213,39 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
                 );
               })}
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile passport index drawer (shown ≤1100px). */}
+      <div id="ps-index" className={`ps-index${open ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Passport index" aria-hidden={!open}>
+        <button type="button" className="ps-index-backdrop" onClick={closeIndex} tabIndex={-1} aria-label="Close passport index" />
+        <div className="ps-index-panel" ref={drawerRef}>
+          <div className="ps-index-head">
+            <PassportEmblem size={46} />
+            <div className="ps-index-head-text">
+              <div className="ps-index-org">DREAMZ POWER</div>
+              <div className="ps-index-holder">{user.name || user.email}</div>
+              <div className="ps-index-role">{(user.roles || []).join(' / ') || 'User'}</div>
+            </div>
+            <button type="button" className="ps-index-close" data-drawer-close onClick={closeIndex} aria-label="Close passport index">
+              <span aria-hidden="true">✕</span>
+            </button>
+          </div>
+          <nav className="ps-index-list" aria-label="Sections in the passport">
+            {items.map((item) => {
+              const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+              return (
+                <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`ps-index-link${isActive ? ' active' : ''}`} aria-current={isActive ? 'page' : undefined}>
+                  <span className="ps-index-code">{item.short}</span>
+                  <span className="ps-index-label">{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="ps-index-foot">
+            <Link href="/change-password" className="ps-index-foot-btn" onClick={() => setOpen(false)}>Change password</Link>
+            <button type="button" className="ps-index-foot-btn ps-index-signout" onClick={() => signOut({ callbackUrl: '/login' })}>Sign out</button>
           </div>
         </div>
       </div>

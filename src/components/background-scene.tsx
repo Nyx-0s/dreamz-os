@@ -11,12 +11,16 @@ export function BackgroundScene() {
     const canvas = ref.current!;
     const ctx = canvas.getContext('2d')!;
     let W=0,H=0,dpr=1,raf=0,t=0;
-    const stars:Particle[] = Array.from({length:110}, ()=>({x:Math.random(),y:Math.random(),z:Math.random(),r:Math.random()*1.8+0.2,a:Math.random(),tw:Math.random()*2+1,phase:Math.random()*Math.PI*2}));
+    // Phones get a lighter scene (fewer particles, capped pixel ratio) so pages open fast and scroll smoothly.
+    // Reduced-motion users get one static painted frame instead of an animation loop.
+    const compact = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(max-width: 820px)').matches;
+    const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const stars:Particle[] = Array.from({length: compact ? 36 : 110}, ()=>({x:Math.random(),y:Math.random(),z:Math.random(),r:Math.random()*1.8+0.2,a:Math.random(),tw:Math.random()*2+1,phase:Math.random()*Math.PI*2}));
     const planes:Plane[] = [
       {x:-0.2,y:0.20,z:0.7,speed:0.00042,scale:1,tilt:0.08},
       {x:1.2,y:0.76,z:0.35,speed:-0.00024,scale:0.7,tilt:-0.05},
     ];
-    const papers:Paper[] = Array.from({length:12}, (_,i)=>({
+    const papers:Paper[] = Array.from({length: compact ? 6 : 12}, (_,i)=>({
       x:Math.random(), y:Math.random(), z:0.3+Math.random()*0.7,
       vx:(Math.random()-0.5)*0.00015, vy: -0.00004 - Math.random()*0.00010,
       rot:Math.random()*Math.PI*2, vr:(Math.random()-0.5)*0.003,
@@ -26,7 +30,7 @@ export function BackgroundScene() {
     }));
 
     function resize(){
-      dpr = Math.min(window.devicePixelRatio||1, 2);
+      dpr = Math.min(window.devicePixelRatio||1, compact ? 1.5 : 2);
       W = canvas.clientWidth; H = canvas.clientHeight;
       canvas.width = Math.floor(W*dpr); canvas.height = Math.floor(H*dpr);
       ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -206,10 +210,27 @@ export function BackgroundScene() {
       drawStamp();
       raf = requestAnimationFrame(frame);
     }
+    function start() {
+      if (raf || reducedMotion) return;
+      raf = requestAnimationFrame(frame);
+    }
+    function stop() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    function onVisibility() {
+      if (document.hidden) stop(); else { if (!reducedMotion) t += 16; start(); }
+    }
     resize();
     window.addEventListener('resize', resize);
-    raf = requestAnimationFrame(frame);
-    return ()=>{ cancelAnimationFrame(raf); window.removeEventListener('resize', resize); };
+    document.addEventListener('visibilitychange', onVisibility);
+    if (reducedMotion) {
+      // Paint a single static frame.
+      ctx.clearRect(0,0,W,H); drawBackground(); drawStars(); drawRoute(); planes.forEach(drawPlane); papers.forEach(drawPaper); drawFiling(); drawStamp();
+    } else {
+      start();
+    }
+    return ()=>{ stop(); window.removeEventListener('resize', resize); document.removeEventListener('visibilitychange', onVisibility); };
   }, []);
 
   return <canvas ref={ref} className="bg-scene" aria-hidden="true" />;

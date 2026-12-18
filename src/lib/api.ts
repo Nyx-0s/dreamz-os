@@ -12,6 +12,9 @@ export function handleApiError(e: unknown) {
   const msg = e instanceof Error ? e.message : 'Internal error';
   if (msg === 'UNAUTHORIZED') return bad('Unauthorized', 401);
   if (msg === 'FORBIDDEN') return bad('Forbidden', 403);
+  if (msg === 'PASSWORD_CHANGE_REQUIRED') {
+    return NextResponse.json({ error: 'Password change required before continuing', code: 'PASSWORD_CHANGE_REQUIRED' }, { status: 403 });
+  }
   console.error(e);
   return bad('Internal server error', 500);
 }

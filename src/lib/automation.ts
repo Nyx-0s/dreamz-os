@@ -17,11 +17,22 @@ export const AUTOMATION_RULES: AutomationRule[] = [
   { id: 'pending_leave_reminder', name: 'Pending leave approval reminder', enabled: true, trigger: 'schedule', description: 'Notifies HR/management about pending leave requests.', config: {} },
   { id: 'pending_refund_alert', name: 'Pending refund approval alert', enabled: true, trigger: 'schedule', description: 'Notifies finance about pending refund requests.', config: {} },
   { id: 'due_charge_reminder', name: 'Due charge reminder', enabled: true, trigger: 'schedule', description: 'Notifies finance about overdue unpaid charges.', config: {} },
+  // ---- Event rules: fire the moment a lead is created (manual form, Meta Lead Ads or Google Ads). Off by default. ----
+  {
+    id: 'new_lead_whatsapp', name: 'New lead → WhatsApp message', enabled: false, trigger: 'event',
+    description: 'The moment a lead arrives (manual, Meta or Google), sends a WhatsApp message to the lead using the official WhatsApp Business Platform. Needs WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID. A first message to someone who has not messaged us needs an approved template name below.',
+    config: { message: 'Hi {name}, thank you for your enquiry with Dreamz Power. Our counsellor will call you shortly.', templateName: '', templateLang: 'en' },
+  },
+  {
+    id: 'new_lead_ai_call', name: 'New lead → AI qualification call', enabled: false, trigger: 'event',
+    description: 'The moment a lead arrives, requests an AI qualification call. The AI understands the requirements; its summary, requirements, intent, score, recording and qualified/not-qualified result come back onto the lead, and a qualified lead is moved to QUALIFIED. Needs AI_CALL_PROVIDER_URL + AI_CALL_API_KEY + AI_CALL_WEBHOOK_SECRET.',
+    config: { autoQualify: true },
+  },
 ];
 
 function dayKey(d = new Date()) { return d.toISOString().slice(0,10); }
 
-async function getMergedRules(): Promise<AutomationRule[]> {
+export async function getMergedRules(): Promise<AutomationRule[]> {
   try {
     const settings = await (prisma as any).automationRuleSetting.findMany();
     const byId = new Map(settings.map((s: any) => [s.ruleId, s]));
@@ -187,6 +198,14 @@ export async function runAutomations(opts?: { ruleIds?: string[]; dryRun?: boole
           }
         }
         results.push({ ruleId: rule.id, matched: items.length, actions: count, dryRun: !!opts?.dryRun });
+      }
+
+      else if (rule.id === 'new_lead_whatsapp' || rule.id === 'new_lead_ai_call') {
+        // Event rules: "Run now" / "Dry run" applies the rule to leads created in the last 24 hours
+        // that have not had the action yet. The live trigger is onLeadCreated() (lead intake / Create lead).
+        const { runLeadEventRule } = await import('@/lib/lead-automation');
+        const r = await runLeadEventRule(rule, { dryRun: !!opts?.dryRun });
+        results.push(r);
       }
 
       else {

@@ -24,7 +24,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     // Manager/department scoping: HR Manager/MD/Super Admin can approve any.
     // Department heads/managers can approve only for their reports or same department.
-    const privileged = user.roles.some(r => ['Super Admin','MD','HR Manager','Operations Manager'].includes(r));
+    const privileged = user.roles.some(r => ['Super Admin','MD','CEO','HR Manager','Operations Manager'].includes(r));
     if (!privileged) {
       const approverEmployee = await prisma.employee.findFirst({ where: { userId: user.id } });
       const isDirectManager = !!approverEmployee && before.employee.managerId === approverEmployee.id;
@@ -36,19 +36,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const leave = await prisma.leaveRequest.update({ where: { id: params.id }, data: { status: parsed.data.status, decisionNote: parsed.data.decisionNote, approverId: user.id } });
     await auditLog({ actorId: user.id, action: 'APPROVE_LEAVE', entityType: 'LeaveRequest', entityId: leave.id, summary: `Leave ${parsed.data.status} for ${before.employee.firstName} ${before.employee.lastName || ''}`, before: { status: before.status }, after: parsed.data });
 
-    // Balance tracking: on approval, upsert used balance record for the year/type.
+    // Balance tracking: recompute the single PAID paid-leave row for the year from approved requests.
     if (parsed.data.status === 'APPROVED') {
-      const year = new Date(before.startDate).getFullYear();
-      const usedDays = daysBetween(before.startDate, before.endDate);
-      const existing = await prisma.leaveBalance.findUnique({ where: { employeeId_leaveType_year: { employeeId: before.employeeId, leaveType: before.type, year } } }).catch(() => null);
-      if (existing) {
-        await prisma.leaveBalance.update({ where: { id: existing.id }, data: { balance: { decrement: usedDays } } });
-      } else {
-        // Default annual allowances (configurable defaults; not invented company policy)
-        const defaults: Record<string, number> = { CASUAL: 12, SICK: 10, EARNED: 15, UNPAID: 365 };
-        const allowance = defaults[before.type] ?? 12;
-        await prisma.leaveBalance.create({ data: { employeeId: before.employeeId, leaveType: before.type, year, balance: allowance - usedDays } });
-      }
+      const { getPaidLeaveSummary, syncPaidLeaveBalanceRow } = await import('@/lib/leave-policy');
+      await syncPaidLeaveBalanceRow(before.employeeId, new Date(before.startDate).getFullYear(), await getPaidLeaveSummary(before.employeeId, new Date(before.startDate).getFullYear()));
     }
 
     // Notification to employee's linked user (if any)

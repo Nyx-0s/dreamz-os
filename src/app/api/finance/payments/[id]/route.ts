@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, isManagerRole } from '@/lib/rbac';
+import { requirePermission, isFinanceApprover } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ status: z.enum(['PENDING','RECEIVED','FAILED','REFUNDED']), reference: z.string().optional(), notes: z.string().optional() });
@@ -16,9 +16,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const before = await prisma.payment.findUnique({ where: { id: params.id }, include: { allocations: true } });
     if (!before) return bad('Payment not found', 404);
-    // Refund approval / financial status changes are manager-controlled.
+    // Owner policy: finalized/refund status changes need MD or CEO approval (Finance Manager only requests).
     if (['REFUNDED','RECEIVED','FAILED'].includes(parsed.data.status) && parsed.data.status !== before.status) {
-      if (!isManagerRole(user)) return bad('Only finance managers/admins can approve or finalize payment status changes', 403);
+      if (!isFinanceApprover(user)) return bad('Only MD/CEO approvers can approve or finalize payment status changes', 403);
     }
     const payment = await prisma.$transaction(async (tx) => {
       const pmt = await tx.payment.update({ where: { id: params.id }, data: { status: parsed.data.status, reference: parsed.data.reference ?? before.reference, notes: parsed.data.notes ?? before.notes } });
