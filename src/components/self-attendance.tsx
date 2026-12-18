@@ -114,19 +114,19 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   const actions = (
     <div className="flex flex-wrap items-center gap-2">
       {t.canCheckIn && !inOfficeMs && (
-        <button className={btn} disabled={!!busy} onClick={() => act('IN')}>{busy === 'IN' ? 'Saving…' : 'Mark present'}</button>
+        <button className={btn} disabled={!!busy} onClick={() => act('IN')}>{busy === 'IN' ? 'Saving…' : 'Punch in (Mark present)'}</button>
       )}
       {t.active === 'LUNCH' && (
-        <button className={btn} disabled={!!busy} onClick={() => act('LUNCH_END')}>{busy === 'LUNCH_END' ? 'Saving…' : 'End lunch'}</button>
+        <button className={btn} disabled={!!busy} onClick={() => act('LUNCH_END')}>{busy === 'LUNCH_END' ? 'Saving…' : 'Lunch punch out'}</button>
       )}
       {t.active === 'BREAK' && (
-        <button className={btn} disabled={!!busy} onClick={() => act('BREAK_END')}>{busy === 'BREAK_END' ? 'Saving…' : 'End break'}</button>
+        <button className={btn} disabled={!!busy} onClick={() => act('BREAK_END')}>{busy === 'BREAK_END' ? 'Saving…' : 'Break punch out'}</button>
       )}
       {t.canCheckOut && !t.active && (
         <>
-          <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canLunch} onClick={() => act('LUNCH_START')} title={canLunch ? 'Start your lunch (40 min a day)' : 'Lunch allowance used up'}>{busy === 'LUNCH_START' ? 'Saving…' : 'Start lunch'}</button>
-          <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canBreak} onClick={() => act('BREAK_START')} title={canBreak ? 'Start your break (20 min a day)' : 'Break allowance used up'}>{busy === 'BREAK_START' ? 'Saving…' : 'Start break'}</button>
-          <button className="btn-primary disabled:opacity-50" disabled={!!busy} onClick={() => act('OUT')}>{busy === 'OUT' ? 'Saving…' : 'Mark check-out'}</button>
+          <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canLunch} onClick={() => act('LUNCH_START')} title={canLunch ? 'Start your lunch (40 min a day)' : 'Lunch allowance used up'}>{busy === 'LUNCH_START' ? 'Saving…' : 'Lunch punch in'}</button>
+          <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canBreak} onClick={() => act('BREAK_START')} title={canBreak ? 'Start your break (20 min a day)' : 'Break allowance used up'}>{busy === 'BREAK_START' ? 'Saving…' : 'Break punch in'}</button>
+          <button className="btn-primary disabled:opacity-50" disabled={!!busy} onClick={() => act('OUT')}>{busy === 'OUT' ? 'Saving…' : 'Punch out'}</button>
         </>
       )}
     </div>

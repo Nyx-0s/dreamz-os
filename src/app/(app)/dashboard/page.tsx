@@ -9,6 +9,7 @@ import {
 import { resolveView, VIEW_TITLES, isLeadershipView, type DashboardView } from '@/lib/dashboard-view';
 import { LeadershipTaskForm, type TaskAssignee, type TaskTarget } from '@/components/admin/leadership-task-form';
 import { UserAdmin } from '@/components/admin/user-admin';
+import { SelfAttendance } from '@/components/self-attendance';
 import { getPaidLeaveSummary } from '@/lib/leave-policy';
 
 export const dynamic = 'force-dynamic';
@@ -202,6 +203,13 @@ export default async function DashboardPage() {
             <div className="text-lg font-black text-[#7a1f2d] leading-none mt-1" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>ROHTAK</div>
             <div className="text-[9px] font-mono text-[#5f6a5a] mt-1">OFFICIAL VIEW</div>
           </div>
+        </div>
+      </div>
+
+      {/* Attendance quick actions - visible to every user on login */}
+      <div className="flex justify-end">
+        <div className="w-full xl:max-w-[980px]">
+          <SelfAttendance compact />
         </div>
       </div>
 
