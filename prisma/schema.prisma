@@ -93,37 +93,37 @@ model OrganizationUnit {
 }
 
 model User {
-  id                     String                  @id @default(uuid())
-  email                  String                  @unique
-  name                   String
-  passwordHash           String
+  id                      String                  @id @default(uuid())
+  email                   String                  @unique
+  name                    String
+  passwordHash            String
   // Additive password policy (2026-12-17): admins issue temporary passwords that must be rotated on first sign-in.
-  mustChangePassword     Boolean                 @default(false)
-  passwordChangedAt      DateTime?
-  status                 UserStatus              @default(ACTIVE)
-  orgUnitId              String?
-  orgUnit                OrganizationUnit?       @relation(fields: [orgUnitId], references: [id])
-  employee               Employee?
-  roles                  UserRole[]
+  mustChangePassword      Boolean                 @default(false)
+  passwordChangedAt       DateTime?
+  status                  UserStatus              @default(ACTIVE)
+  orgUnitId               String?
+  orgUnit                 OrganizationUnit?       @relation(fields: [orgUnitId], references: [id])
+  employee                Employee?
+  roles                   UserRole[]
   // Per-user permission grants: extra permissions for this one person, on top of their role bundle.
-  permissions            UserPermission[]
-  ownedLeads             Lead[]                  @relation("LeadOwner")
-  ownedCases             CaseRecord[]            @relation("CaseOwner")
-  assignedTasks          Task[]                  @relation("TaskAssignee")
-  createdTasks           Task[]                  @relation("TaskCreator")
-  interactions           Interaction[]
-  auditLogs              AuditLog[]              @relation("AuditActor")
-  notifications          Notification[]
-  issuedDevices          EmployeeDevice[]        @relation("DeviceIssuedBy")
-  automationRuleSettings AutomationRuleSetting[] @relation("AutomationRuleUpdatedBy")
-  sentMessages           InternalMessage[]       @relation("MessageSender")
-  receivedMessages       InternalMessage[]       @relation("MessageRecipient")
-  conversationMemberships ConversationMember[]     @relation("ConversationMemberships")
-  createdConversations   Conversation[]          @relation("ConversationCreatedBy")
-  chatMessages           ChatMessage[]           @relation("ChatMessagesSent")
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @updatedAt
-  deletedAt              DateTime?
+  permissions             UserPermission[]
+  ownedLeads              Lead[]                  @relation("LeadOwner")
+  ownedCases              CaseRecord[]            @relation("CaseOwner")
+  assignedTasks           Task[]                  @relation("TaskAssignee")
+  createdTasks            Task[]                  @relation("TaskCreator")
+  interactions            Interaction[]
+  auditLogs               AuditLog[]              @relation("AuditActor")
+  notifications           Notification[]
+  issuedDevices           EmployeeDevice[]        @relation("DeviceIssuedBy")
+  automationRuleSettings  AutomationRuleSetting[] @relation("AutomationRuleUpdatedBy")
+  sentMessages            InternalMessage[]       @relation("MessageSender")
+  receivedMessages        InternalMessage[]       @relation("MessageRecipient")
+  conversationMemberships ConversationMember[]    @relation("ConversationMemberships")
+  createdConversations    Conversation[]          @relation("ConversationCreatedBy")
+  chatMessages            ChatMessage[]           @relation("ChatMessagesSent")
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+  deletedAt               DateTime?
 }
 
 model Role {
@@ -150,7 +150,7 @@ model UserPermission {
   userId       String
   permissionId String
   grantedById  String?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime   @default(now())
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
@@ -652,22 +652,22 @@ model Enrollment {
 }
 
 model AttendanceRecord {
-  id           String           @id @default(uuid())
-  enrollmentId String?
-  enrollment   Enrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
-  employeeId   String?
-  employee     Employee?        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  date         DateTime
-  status       AttendanceStatus
-  remarks      String?
+  id            String           @id @default(uuid())
+  enrollmentId  String?
+  enrollment    Enrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  employeeId    String?
+  employee      Employee?        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date          DateTime
+  status        AttendanceStatus
+  remarks       String?
   // Self check-in / check-out (office hours policy). HR-marked rows leave these empty.
-  checkInAt    DateTime?
-  checkOutAt   DateTime?
-  lunchMinutes Int?
-  breakMinutes Int?
+  checkInAt     DateTime?
+  checkOutAt    DateTime?
+  lunchMinutes  Int?
+  breakMinutes  Int?
   workedMinutes Int? // net working minutes = (out - in) - lunch - break
-  source       String? // SELF = marked by the employee from their own login
-  createdAt    DateTime         @default(now())
+  source        String? // SELF = marked by the employee from their own login
+  createdAt     DateTime         @default(now())
 
   @@index([date])
   @@index([employeeId, date])
@@ -1234,4 +1234,59 @@ model DocumentChecklistItem {
   verifiedAt DateTime?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Legal & compliance vault: a company legal-document register (PoA, statutory
+// registrations, policies...) and the private file store behind it, including
+// files mirrored from the owner's Google Drive folder.
+// ---------------------------------------------------------------------------
+
+model LegalRegisterItem {
+  id          String     @id @default(uuid())
+  title       String
+  category    String     @default("Other")
+  status      String     @default("REQUIRED") // REQUIRED | ON_FILE | RENEWAL_DUE | EXPIRED | NOT_APPLICABLE
+  expiryDate  DateTime?
+  notes       String?
+  sortOrder   Int        @default(100)
+  fileId      String?    @unique
+  file        LegalFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  updatedById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([category, sortOrder])
+}
+
+model LegalFile {
+  id              String               @id @default(uuid())
+  title           String
+  fileName        String
+  folderPath      String?
+  mimeType        String?
+  sizeBytes       Int?
+  storageKey      String
+  source          String               @default("UPLOAD") // UPLOAD | DRIVE
+  driveFileId     String?              @unique
+  driveModifiedAt DateTime?
+  uploadedById    String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  registerItem    LegalRegisterItem?
+  accessLogs      LegalFileAccessLog[]
+
+  @@index([folderPath])
+  @@index([source])
+}
+
+model LegalFileAccessLog {
+  id        String    @id @default(uuid())
+  fileId    String
+  file      LegalFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  userId    String?
+  action    String // UPLOAD | DOWNLOAD | DRIVE_SYNC | DELETE
+  createdAt DateTime  @default(now())
+
+  @@index([fileId, createdAt])
 }
