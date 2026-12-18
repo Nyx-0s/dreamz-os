@@ -22,3 +22,6 @@ android-call-tracker/.idea/
 android-call-tracker/*.iml
 playwright-report/
 test-results/
+
+.vercel
+.env*
