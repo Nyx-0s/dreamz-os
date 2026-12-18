@@ -1,4 +1,4 @@
-import { getServerSession } from 'next-auth';
+ï»¿import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { type SessionUser } from '@/lib/rbac';
 import { prisma } from '@/lib/prisma';
@@ -32,7 +32,7 @@ export default async function EmployeeRecordsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Employee Records</h1>
-        <p className="text-sm text-slate-600 mt-1">Super Admin view — all employees and their legal document signatures.</p>
+        <p className="text-sm text-slate-600 mt-1">Super Admin view - all employees and their legal document signatures.</p>
       </div>
 
       <div className="card p-5">
@@ -43,7 +43,7 @@ export default async function EmployeeRecordsPage() {
             <tbody>
               {employees.map((e) => {
                 const sigs = e.userId ? (sigsByUser.get(e.userId) || []) : [];
-                const signedCount = new Set(sigs.map((s:any)=>`${s.registerItemId||''}|${s.documentTitle}`)).size;
+                const signedCount = new Set(sigs.map((s:any)=>${s.registerItemId||''}|)).size;
                 return (
                   <tr key={e.id}>
                     <td className="font-medium">{e.firstName} {e.lastName || ''}</td>
@@ -51,7 +51,7 @@ export default async function EmployeeRecordsPage() {
                     <td className="text-sm">{e.phone || '-'}</td>
                     <td className="text-sm">{e.department || '-'}</td>
                     <td className="text-sm">{e.designation || '-'}</td>
-                    <td><span className={`badge ${e.status === 'ACTIVE' ? 'badge-success' : 'badge-muted'}`}>{e.status}</span></td>
+                    <td><span className={adge }>{e.status}</span></td>
                     <td className="text-sm">{signedCount} / {requiredDocs.length || 0}</td>
                   </tr>
                 );
