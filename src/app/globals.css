@@ -1462,3 +1462,48 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
   .lp-book .passport-meta-block { flex: 1 1 150px; }
   .lp-book .lp-page { padding-left: 15px; padding-right: 15px; }
 }
+
+
+/* DREAMZ OS HOVER CLEANUP — remove pointer-driven 3D effects globally. */
+/*
+ * Keep the passport's deliberate page-turn/preloader animations, but make
+ * ordinary hover interactions flat, stable and predictable throughout the
+ * authenticated application, dialogs, cards, controls and navigation.
+ * No cursor-position spotlight or tilt layer is displayed on hover.
+ */
+.tilt-card::before,
+.card::before {
+  display: none !important;
+  content: none !important;
+}
+
+*:hover {
+  transform: none !important;
+  transform-style: flat !important;
+}
+
+/* Explicitly neutralize the former kinetic/tilt interaction selectors. */
+.tilt-card:hover,
+.card:hover,
+.passport-content .card:hover,
+.passport-submit:hover,
+.lp-sound-toggle:hover,
+.lp-book.is-closed .lp-cover:hover,
+.lp-tabs.is-open .lp-tab:hover,
+.passport-bookmark:hover,
+.nav-3d a:hover,
+.btn-primary:hover,
+.btn-secondary:hover,
+.table tbody tr:hover {
+  transform: none !important;
+}
+
+/* Remove any cursor-following helper layer if one is introduced by a page. */
+.cursor-tooltip,
+.pointer-tooltip,
+.mouse-position-tooltip,
+[data-cursor-tooltip],
+[data-pointer-tooltip],
+[data-mouse-tooltip] {
+  display: none !important;
+}
