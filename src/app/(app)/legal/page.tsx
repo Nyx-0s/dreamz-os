@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { hasPermission, type SessionUser } from '@/lib/rbac';
 import { LegalVault } from '@/components/admin/legal-vault';
+import { LegalSign } from '@/components/legal-sign';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,20 +11,22 @@ export const metadata = { title: 'Legal & Compliance' };
 export default async function LegalPage() {
   const session = await getServerSession(authOptions);
   const user = session?.user as unknown as SessionUser | undefined;
+  const isAdmin = !!user && hasPermission(user, 'admin.*');
 
-  // Same gate as /api/legal/*: admin-level access only (Super Admin, MD, CEO by role;
-  // a Super Admin may grant `admin.*` to someone else through Settings -> Users & access).
-  if (!user || !hasPermission(user, 'admin.*')) {
-    return (
-      <div className="card p-6 max-w-xl">
-        <h1 className="text-xl font-bold">Legal &amp; Compliance</h1>
-        <p className="text-sm text-slate-600 mt-2">
-          This section holds the company&apos;s legal documents and is limited to admins (Super Admin, MD, CEO). Ask the
-          Super Admin if you need access — it can be granted from Settings → Users &amp; access.
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Legal &amp; Compliance</h1>
+        <p className="text-sm text-slate-600 mt-1">
+          {isAdmin
+            ? 'Manage company legal documents and review digital signature records.'
+            : 'Review and digitally sign the required company documents. Type your full name to sign.'}
         </p>
       </div>
-    );
-  }
 
-  return <LegalVault />;
+      <LegalSign isAdmin={isAdmin} currentName={session?.user?.name || ''} />
+
+      {isAdmin && <LegalVault />}
+    </div>
+  );
 }

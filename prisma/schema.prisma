@@ -1290,3 +1290,21 @@ model LegalFileAccessLog {
 
   @@index([fileId, createdAt])
 }
+
+model LegalSignature {
+  id             String   @id @default(uuid())
+  userId         String
+  fullName       String
+  email          String?
+  documentTitle  String
+  registerItemId String?
+  fileId         String?
+  signedAt       DateTime @default(now())
+  ip             String?
+  userAgent      String?
+
+  @@index([userId])
+  @@index([registerItemId])
+  @@index([fileId])
+  @@index([signedAt])
+}
