@@ -1,4 +1,4 @@
-﻿# Dreamz OS Deployment & Backup Runbook
+# Dreamz OS Deployment & Backup Runbook
 
 ## Target
 - Domain: `dreamzpower.xyz` (Dreamz Power, Rohtak). `os.dreamzpower.xyz` may be used instead if DNS is set up on the `os` subdomain — use whichever host is canonical consistently in `NEXTAUTH_URL`, `APP_URL` and the proxy config.

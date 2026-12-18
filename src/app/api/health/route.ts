@@ -1,4 +1,4 @@
-﻿import { ok } from '@/lib/api';
+import { ok } from '@/lib/api';
 
 export async function GET() {
   // Safe diagnostics only: no secrets, no DB writes.

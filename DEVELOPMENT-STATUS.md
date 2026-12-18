@@ -1,4 +1,4 @@
-﻿# Dreamz OS — Development Status
+# Dreamz OS — Development Status
 
 **Last updated:** 2026-12-12 (autonomous continuation)
 **Overall:** FOUNDATION + CORE CRM/PIPELINE WORKFLOWS FUNCTIONAL (DB running/migrated/seeded)

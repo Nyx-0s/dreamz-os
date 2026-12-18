@@ -1,4 +1,4 @@
-﻿import { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { handleApiError, bad } from '@/lib/api';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';

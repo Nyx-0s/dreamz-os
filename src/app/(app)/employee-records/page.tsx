@@ -1,4 +1,4 @@
-﻿import { getServerSession } from 'next-auth';
+import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { type SessionUser } from '@/lib/rbac';
 import { prisma } from '@/lib/prisma';
