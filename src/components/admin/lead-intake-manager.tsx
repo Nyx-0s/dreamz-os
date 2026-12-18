@@ -138,7 +138,7 @@ export function LeadIntakeManager() {
               <td className="text-xs"><span className="badge badge-muted">{e.provider}</span></td>
               <td><span className={`badge ${statusBadge(e.status)}`}>{pretty(e.status)}</span></td>
               <td className="text-xs text-slate-600 max-w-md">{e.detail || '-'}</td>
-              <td className="text-xs">{e.lead?.id ? <a className="text-brand-700" href={`/leads/${e.lead.id}`}>{`${e.lead.person?.firstName || ''} ${e.lead.person?.lastName || ''}`.trim() || 'Open lead'}</a> : '-'}</td>
+              <td className="text-xs">{e.lead?.id ? <a className="text-brand-700 hover:underline" href={`/leads/${e.lead.id}`}>{`${e.lead.person?.firstName || ''} ${e.lead.person?.lastName || ''}`.trim() || 'Open lead'}</a> : '-'}</td>
             </tr>
           ))}
           {data.events.length === 0 && <tr><td colSpan={5} className="text-sm text-slate-500 py-4">No submissions received yet.</td></tr>}
@@ -151,11 +151,11 @@ export function LeadIntakeManager() {
           {data.aiCalls.map((c: any) => (
             <tr key={c.id}>
               <td className="whitespace-nowrap text-xs">{new Date(c.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
-              <td className="text-xs">{c.lead?.id ? <a className="text-brand-700" href={`/leads/${c.lead.id}`}>{`${c.lead.person?.firstName || ''} ${c.lead.person?.lastName || ''}`.trim() || 'Open lead'}</a> : '-'}</td>
+              <td className="text-xs">{c.lead?.id ? <a className="text-brand-700 hover:underline" href={`/leads/${c.lead.id}`}>{`${c.lead.person?.firstName || ''} ${c.lead.person?.lastName || ''}`.trim() || 'Open lead'}</a> : '-'}</td>
               <td><span className={`badge ${statusBadge(c.status)}`}>{pretty(c.status)}</span>{c.error && c.status !== 'COMPLETED' ? <div className="text-[11px] text-slate-500 mt-1 max-w-xs">{c.error}</div> : null}</td>
               <td className="text-xs">{c.intent || '—'}{c.score != null ? ` · ${c.score}/100` : ''}</td>
               <td className="text-xs">{c.qualified === true ? <span className="badge badge-success">Qualified</span> : c.qualified === false ? <span className="badge badge-muted">Not qualified</span> : '—'}</td>
-              <td className="text-xs">{c.recordingUrl ? <a className="text-brand-700" href={c.recordingUrl} target="_blank" rel="noopener noreferrer">Play</a> : '—'}</td>
+              <td className="text-xs">{c.recordingUrl ? <a className="text-brand-700 hover:underline" href={c.recordingUrl} target="_blank" rel="noopener noreferrer">Play</a> : '—'}</td>
             </tr>
           ))}
           {data.aiCalls.length === 0 && <tr><td colSpan={6} className="text-sm text-slate-500 py-4">No AI calls requested yet.</td></tr>}

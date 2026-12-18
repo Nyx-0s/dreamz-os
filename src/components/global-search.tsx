@@ -82,7 +82,7 @@ export function GlobalSearch() {
                     const idx = flat.findIndex(x => x.id === item.id && x.href === item.href);
                     const selected = idx === active;
                     return (
-                      <button key={group.type+item.id} onClick={()=>go(item)} className={`w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 ${selected ? 'bg-[#efe7d2] text-[#1a1a17]' : ''}`}>
+                      <button key={group.type+item.id} onClick={()=>go(item)} onMouseEnter={()=>setActive(idx)} className={`w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 ${selected ? 'bg-[#efe7d2] text-[#1a1a17]' : 'hover:bg-[#f3efe4]'}`}>
                         <div>
                           <div className="text-sm font-medium">{item.title}</div>
                           {item.subtitle && <div className="text-xs text-slate-500">{item.subtitle}</div>}

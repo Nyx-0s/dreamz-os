@@ -131,13 +131,13 @@ export default function MyWorkspacePage() {
           <div className="card p-5">
             <h2 className="font-semibold mb-3">My payslips</h2>
             <div className="overflow-x-auto"><table className="table"><thead><tr><th>Payslip</th><th>Period</th><th>Net</th><th>Status</th><th></th></tr></thead><tbody>
-              {(data.payslips||[]).map((p:any)=><tr key={p.id}><td>{p.payslipNo}</td><td>{new Date(p.periodStart).toLocaleDateString()} - {new Date(p.periodEnd).toLocaleDateString()}</td><td>Rs {Number(p.netAmount).toLocaleString('en-IN')}</td><td>{p.status}</td><td><a className="text-xs text-brand-700" href={'/api/hrms/payslips/'+p.id+'/download'} target="_blank" rel="noreferrer">Download</a></td></tr>)}
+              {(data.payslips||[]).map((p:any)=><tr key={p.id}><td>{p.payslipNo}</td><td>{new Date(p.periodStart).toLocaleDateString()} - {new Date(p.periodEnd).toLocaleDateString()}</td><td>Rs {Number(p.netAmount).toLocaleString('en-IN')}</td><td>{p.status}</td><td><a className="text-xs text-brand-700 hover:underline" href={'/api/hrms/payslips/'+p.id+'/download'} target="_blank" rel="noreferrer">Download</a></td></tr>)}
               {(data.payslips||[]).length===0 && <tr><td colSpan={5} className="py-4 text-slate-500">No payslips.</td></tr>}
             </tbody></table></div>
           </div>
           <div className="card p-5">
             <h2 className="font-semibold mb-3">My documents</h2>
-            <div className="space-y-2">{(data.documents||[]).map((d:any)=>(<div key={d.id} className="border rounded p-2 text-sm flex items-start justify-between gap-2"><div><span className="font-medium">{d.type}</span>: {d.title}</div>{d.storageKey && <a className="text-xs text-brand-700" href={'/api/hrms/employee-docs/'+d.id+'/download'} target="_blank" rel="noreferrer">Download</a>}</div>))}{(data.documents||[]).length===0 && <div className="text-sm text-slate-500">No documents.</div>}</div>
+            <div className="space-y-2">{(data.documents||[]).map((d:any)=>(<div key={d.id} className="border rounded p-2 text-sm flex items-start justify-between gap-2"><div><span className="font-medium">{d.type}</span>: {d.title}</div>{d.storageKey && <a className="text-xs text-brand-700 hover:underline" href={'/api/hrms/employee-docs/'+d.id+'/download'} target="_blank" rel="noreferrer">Download</a>}</div>))}{(data.documents||[]).length===0 && <div className="text-sm text-slate-500">No documents.</div>}</div>
           </div>
         </div>
 

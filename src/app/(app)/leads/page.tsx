@@ -170,7 +170,7 @@ export default function LeadsPage() {
                 {filtered.map(l => (
                   <tr key={l.id}>
                     <td><input type="checkbox" checked={!!selected[l.id]} onChange={e=>setSelected(prev=>({...prev,[l.id]:e.target.checked}))} /></td>
-                    <td className="font-medium"><a className="text-brand-700" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</a><div className="text-xs text-slate-400">{l.person.email || ''}</div></td>
+                    <td className="font-medium"><a className="text-brand-700 hover:underline" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</a><div className="text-xs text-slate-400">{l.person.email || ''}</div></td>
                     <td>{l.person.phone || '-'}</td>
                     <td><span className="px-2 py-1 rounded bg-slate-100 text-xs">{l.vertical}</span></td>
                     <td>{l.interestedService || '-'}</td>
@@ -189,7 +189,7 @@ export default function LeadsPage() {
                     <td>{l.source?.name || '-'}</td>
                     <td>{l.nextFollowUpAt ? new Date(l.nextFollowUpAt).toLocaleDateString() : '-'}</td>
                     <td className="space-x-2">
-                      <button className="text-xs text-red-600" onClick={()=>archiveLead(l.id)}>Archive</button>
+                      <button className="text-xs text-red-600 hover:underline" onClick={()=>archiveLead(l.id)}>Archive</button>
                     </td>
                   </tr>
                 ))}

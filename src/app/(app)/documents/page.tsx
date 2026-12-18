@@ -66,7 +66,7 @@ export default function DocumentsPage() {
     <div className="card p-5">
       <div className="flex items-center justify-between mb-3"><h2 className="font-semibold">Documents ({docs.length})</h2><button className="btn-secondary" onClick={load}>Refresh</button></div>
       {loading ? <div className="text-sm text-slate-500">Loading...</div> : <div className="overflow-x-auto"><table className="table"><thead><tr><th>Title</th><th>File</th><th>Sensitivity</th><th>Links</th><th>Access logs</th><th>Created</th><th>Action</th></tr></thead><tbody>
-        {docs.map((d:any)=>(<tr key={d.id}><td className="font-medium">{d.title}</td><td>{d.fileName}</td><td>{d.sensitivity}</td><td>{d.links?.length||0}</td><td>{d._count?.accessLogs||0}</td><td>{new Date(d.createdAt).toLocaleDateString()}</td><td><button className="text-sm text-brand-700" onClick={()=>download(d.id)}>Download</button></td></tr>))}
+        {docs.map((d:any)=>(<tr key={d.id}><td className="font-medium">{d.title}</td><td>{d.fileName}</td><td>{d.sensitivity}</td><td>{d.links?.length||0}</td><td>{d._count?.accessLogs||0}</td><td>{new Date(d.createdAt).toLocaleDateString()}</td><td><button className="text-sm text-brand-700 hover:underline" onClick={()=>download(d.id)}>Download</button></td></tr>))}
         {docs.length===0 && <tr><td colSpan={7} className="py-4 text-slate-500">No documents yet.</td></tr>}
       </tbody></table></div>}
     </div>

@@ -211,7 +211,7 @@ export default function MessagesPage() {
               <input className="input w-full" placeholder="Search people…" value={personFilter} onChange={(e) => setPersonFilter(e.target.value)} aria-label="Search people" />
               <div className="max-h-44 overflow-y-auto rounded border border-[#e3e5dc] bg-white divide-y divide-[#f0f1ec]">
                 {otherUsers.map((u) => (
-                  <label key={u.id} className="flex items-center gap-2 px-2 py-1.5 text-xs cursor-pointer">
+                  <label key={u.id} className="flex items-center gap-2 px-2 py-1.5 text-xs cursor-pointer hover:bg-[#f7f6f1]">
                     <input type="checkbox" checked={!!groupPick[u.id]} onChange={(e) => setGroupPick((p) => ({ ...p, [u.id]: e.target.checked }))} />
                     <span>{u.name}</span>
                   </label>
@@ -233,7 +233,7 @@ export default function MessagesPage() {
               const last = c.lastMessage;
               const preview = last ? `${c.type === 'GROUP' && last.senderName ? `${last.senderName}: ` : ''}${last.body}` : 'No messages yet';
               return (
-                <button key={c.id} type="button" onClick={() => openConversation(c.id)} className={`w-full text-left rounded-xl px-3 py-2.5 transition-colors border ${active ? 'border-[#7a1f2d]/40 bg-[#f7efe9]' : 'border-transparent'}`}>
+                <button key={c.id} type="button" onClick={() => openConversation(c.id)} className={`w-full text-left rounded-xl px-3 py-2.5 transition-colors border ${active ? 'border-[#7a1f2d]/40 bg-[#f7efe9]' : 'border-transparent hover:bg-[#f6f5ef]'}`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold truncate flex items-center gap-1.5">
                       {c.type === 'GROUP' && <span className="text-[9px] font-mono uppercase tracking-wide rounded bg-[#e9e6da] px-1.5 py-0.5 text-[#5a5f55]">group</span>}

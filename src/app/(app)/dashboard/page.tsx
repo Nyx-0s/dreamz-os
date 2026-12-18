@@ -473,7 +473,7 @@ export default async function DashboardPage() {
               <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-500">Leads</span>
             </div>
             <div className="overflow-x-auto"><table className="table"><thead><tr><th>Lead</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead><tbody>
-              {data.overdueLeads.map((l: any) => (<tr key={l.id}><td><Link className="text-[#141414] underline decoration-[#b8f02a] decoration-2" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</Link></td><td>{l.owner?.name || '-'}</td><td className="text-slate-600 whitespace-nowrap">{fmtDate(l.nextFollowUpAt)}</td><td><span className="badge badge-warn">{l.status}</span></td></tr>))}
+              {data.overdueLeads.map((l: any) => (<tr key={l.id}><td><Link className="text-[#141414] underline decoration-[#b8f02a] decoration-2 hover:bg-[#f7fee7]" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</Link></td><td>{l.owner?.name || '-'}</td><td className="text-slate-600 whitespace-nowrap">{fmtDate(l.nextFollowUpAt)}</td><td><span className="badge badge-warn">{l.status}</span></td></tr>))}
               {data.overdueLeads.length === 0 && <tr><td colSpan={4} className="text-slate-500 py-6">No overdue follow-ups.</td></tr>}
             </tbody></table></div>
           </div>
@@ -487,7 +487,7 @@ export default async function DashboardPage() {
                 <thead><tr><th>Name</th><th>Vertical</th><th>Status</th><th>Owner</th></tr></thead>
                 <tbody>
                   {data.recentLeads.map((l: any) => (
-                    <tr key={l.id}><td><Link className="text-[#141414] underline decoration-[#b8f02a] decoration-2" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</Link></td><td>{l.vertical}</td><td><span className="badge badge-info">{l.status}</span></td><td>{l.owner?.name || '-'}</td></tr>
+                    <tr key={l.id}><td><Link className="text-[#141414] underline decoration-[#b8f02a] decoration-2 hover:bg-[#f7fee7]" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</Link></td><td>{l.vertical}</td><td><span className="badge badge-info">{l.status}</span></td><td>{l.owner?.name || '-'}</td></tr>
                   ))}
                   {data.recentLeads.length === 0 && <tr><td colSpan={4} className="text-slate-500 py-6">No leads yet.</td></tr>}
                 </tbody>

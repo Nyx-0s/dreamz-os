@@ -289,7 +289,7 @@ export function LegalVault() {
               <h2 className="font-semibold">Google Drive folder</h2>
               <p className="text-sm text-slate-500 mt-1 max-w-2xl">
                 Files placed in{' '}
-                <a className="text-brand-700" href={info.drive.folderUrl} target="_blank" rel="noreferrer">
+                <a className="text-brand-700 hover:underline" href={info.drive.folderUrl} target="_blank" rel="noreferrer">
                   {info.drive.folderName || 'the shared Drive folder'}
                 </a>{' '}
                 are copied into private CRM storage when you sync, and can then be downloaded from this page. Upload your new
@@ -406,9 +406,9 @@ export function LegalVault() {
                             {size(it.file.sizeBytes)} · {it.file.source === 'DRIVE' ? 'from Google Drive' : 'uploaded here'}
                           </div>
                           <div className="flex gap-3 mt-1">
-                            <button className="text-sm text-brand-700" onClick={() => downloadFile(it.file!.id)}>Download</button>
+                            <button className="text-sm text-brand-700 hover:underline" onClick={() => downloadFile(it.file!.id)}>Download</button>
                             <button
-                              className="text-sm text-slate-500"
+                              className="text-sm text-slate-500 hover:underline"
                               disabled={busy}
                               onClick={() => patchItem(it.id, { fileId: null }, `File detached from "${it.title}" (it stays in the vault).`)}
                             >
@@ -455,7 +455,7 @@ export function LegalVault() {
                             ))}
                           </select>
                         )}
-                        <button className="text-xs text-red-600 text-left" disabled={busy} onClick={() => deleteItem(it)}>
+                        <button className="text-xs text-red-600 hover:underline text-left" disabled={busy} onClick={() => deleteItem(it)}>
                           Remove entry
                         </button>
                       </div>
@@ -512,8 +512,8 @@ export function LegalVault() {
                   <td className="align-top text-sm text-slate-600">{f.registerItem ? f.registerItem.title : <span className="text-slate-400">—</span>}</td>
                   <td className="align-top text-sm text-slate-600 whitespace-nowrap">{day(f.createdAt)}</td>
                   <td className="align-top whitespace-nowrap">
-                    <button className="text-sm text-brand-700 mr-3" onClick={() => downloadFile(f.id)}>Download</button>
-                    <button className="text-sm text-red-600" disabled={busy} onClick={() => deleteFile(f)}>Delete</button>
+                    <button className="text-sm text-brand-700 hover:underline mr-3" onClick={() => downloadFile(f.id)}>Download</button>
+                    <button className="text-sm text-red-600 hover:underline" disabled={busy} onClick={() => deleteFile(f)}>Delete</button>
                   </td>
                 </tr>
               ))}

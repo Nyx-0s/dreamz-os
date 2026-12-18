@@ -128,14 +128,14 @@ export default function FinancePage() {
               <td><StatusBadge status={p.status} />{isRefundReq(p) && <span className="badge badge-muted ml-1">refund request</span>}</td>
               <td>
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
-                  {canApprove && p.status === 'PENDING' && !isRefundReq(p) && <button className="text-xs text-green-700" onClick={() => patch(`/api/finance/payments/${p.id}`, { status: 'RECEIVED' }, 'Payment marked RECEIVED')}>Mark received</button>}
+                  {canApprove && p.status === 'PENDING' && !isRefundReq(p) && <button className="text-xs text-green-700 hover:underline" onClick={() => patch(`/api/finance/payments/${p.id}`, { status: 'RECEIVED' }, 'Payment marked RECEIVED')}>Mark received</button>}
                   {canApprove && isRefundReq(p) && <>
-                    <button className="text-xs text-green-700" onClick={() => patch(`/api/finance/payments/${p.id}`, { status: 'REFUNDED' }, 'Refund approved')}>Approve refund</button>
-                    <button className="text-xs text-red-700" onClick={() => patch(`/api/finance/payments/${p.id}`, { status: 'FAILED' }, 'Refund rejected')}>Reject</button>
+                    <button className="text-xs text-green-700 hover:underline" onClick={() => patch(`/api/finance/payments/${p.id}`, { status: 'REFUNDED' }, 'Refund approved')}>Approve refund</button>
+                    <button className="text-xs text-red-700 hover:underline" onClick={() => patch(`/api/finance/payments/${p.id}`, { status: 'FAILED' }, 'Refund rejected')}>Reject</button>
                   </>}
-                  {p.status === 'RECEIVED' && <button className="text-xs text-amber-700" onClick={async () => { const amt = prompt('Refund amount', String(p.amount)); if (!amt) return; await post(`/api/finance/payments/${p.id}/refund`, { amount: Number(amt), reason: 'Refund requested' }, 'Refund request created (pending MD/CEO approval)'); }}>Request refund</button>}
-                  <button className="text-xs text-brand-700" onClick={async () => { const r = await fetch(`/api/finance/payments/${p.id}/receipt`); const d = await r.json().catch(() => ({})); if (r.ok) setReceipt(d.receipt); else setErr(d.error || 'Receipt failed'); }}>Receipt</button>
-                  <a className="text-xs text-slate-700" href={`/api/finance/payments/${p.id}/receipt?download=1`} target="_blank" rel="noreferrer">Download</a>
+                  {p.status === 'RECEIVED' && <button className="text-xs text-amber-700 hover:underline" onClick={async () => { const amt = prompt('Refund amount', String(p.amount)); if (!amt) return; await post(`/api/finance/payments/${p.id}/refund`, { amount: Number(amt), reason: 'Refund requested' }, 'Refund request created (pending MD/CEO approval)'); }}>Request refund</button>}
+                  <button className="text-xs text-brand-700 hover:underline" onClick={async () => { const r = await fetch(`/api/finance/payments/${p.id}/receipt`); const d = await r.json().catch(() => ({})); if (r.ok) setReceipt(d.receipt); else setErr(d.error || 'Receipt failed'); }}>Receipt</button>
+                  <a className="text-xs text-slate-700 hover:underline" href={`/api/finance/payments/${p.id}/receipt?download=1`} target="_blank" rel="noreferrer">Download</a>
                 </div>
                 {!canApprove && p.status === 'PENDING' && <div className="text-[11px] text-slate-500 mt-1">{isRefundReq(p) ? 'Awaiting MD/CEO' : 'Awaiting MD/CEO'}</div>}
               </td>
