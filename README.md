@@ -37,6 +37,10 @@ Employee logins are the person's own name: `firstname.lastname@dreams.local`.
 
 Full list of 17 local accounts: see "Local development accounts" below.
 
+> **Owner account:** in the running workspace database the Super Admin signs in as `aryan.ahlawat@dreamz.local`.
+> Its password is set privately by the owner and is deliberately not written here. A freshly seeded local
+> database (the synthetic list above) creates `system.admin@dreams.local` instead.
+
 ## Scripts
 - 
 pm run dev - start dev server

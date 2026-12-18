@@ -23,9 +23,9 @@ const OPEN_MS = 1050;
 export default function LoginPage() {
   const router = useRouter();
   // Seeded demo credentials are only prefilled in local development — never on the live site.
-  const isDev = process.env.NODE_ENV === 'development';
-  const [email, setEmail] = useState(isDev ? 'system.admin@dreams.local' : '');
-  const [password, setPassword] = useState(isDev ? 'Password@123' : '');
+  // Credentials are never prefilled — every user types their own email and password.
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -260,7 +260,6 @@ export default function LoginPage() {
                   <div>P&lt;DREAMZOS&lt;&lt;AUTHORIZED&lt;&lt;USER&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</div>
                   <div>DP0001&lt;&lt;&lt;0DZO2601010&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;00</div>
                 </div>
-                {isDev && <p className="login-dev-note">Local dev only: system.admin@dreams.local / Password@123</p>}
               </div>
             </div>
           </div>
