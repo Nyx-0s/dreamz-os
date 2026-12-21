@@ -3,6 +3,9 @@ import { ok, handleApiError } from '@/lib/api';
 import { requirePermission } from '@/lib/rbac';
 import { driveFolderUrl, legalDriveFolderId } from '@/lib/legal-vault';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 // Status of the Google Drive mirror: which folder is connected, when it last synced, and how
 // many files the vault holds. The folder is the owner's shared Drive folder; no Google
 // credentials are stored in the CRM.

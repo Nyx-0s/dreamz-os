@@ -6,6 +6,7 @@ import { BulkAttendanceGrid } from '@/components/bulk-attendance';
 import { formatMinutes, formatOfficeTime } from '@/lib/attendance-policy';
 
 const HR_ADMIN = ['Super Admin', 'MD', 'CEO', 'HR Manager'];
+const SUPER_ADMIN_MANAGEMENT = ['Super Admin', 'MD', 'CEO'];
 const FINANCE_APPROVERS = ['Super Admin', 'MD', 'CEO'];
 const STATUS_TONE: Record<string, string> = {
   PRESENT: 'badge-success', APPROVED: 'badge-success', PAID: 'badge-success', ACTIVE: 'badge-success',
@@ -50,6 +51,11 @@ export default function HrmsPage() {
   const [balanceEmployeeId, setBalanceEmployeeId] = useState('');
   const [balances, setBalances] = useState<any[]>([]);
   const [balanceYear, setBalanceYear] = useState(String(new Date().getFullYear()));
+
+  // Attendance tab state (Super Admin, MD, CEO only)
+  const [attendanceTab, setAttendanceTab] = useState<'live' | 'history'>('live');
+  const [attendanceDate, setAttendanceDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [allEmployeesAttendance, setAllEmployeesAttendance] = useState<any[]>([]);
   const [leaveHistory, setLeaveHistory] = useState<any[]>([]);
   const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
   const [bulkExisting, setBulkExisting] = useState<Record<string, string>>({});
