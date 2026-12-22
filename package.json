@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
@@ -12,7 +12,14 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
-    "db:push": "prisma db push"
+    "db:push": "prisma db push",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:precheck-external-ref": "tsx scripts/precheck-lead-external-ref.ts",
+    "roles:sync": "tsx scripts/sync-roles.ts",
+    "users:onboard": "tsx scripts/onboard-user.ts",
+    "users:dev-accounts": "tsx scripts/dev-accounts.ts",
+    "db:ensure:local": "bash scripts/ensure-db.sh",
+    "users:name-emails": "tsx scripts/rename-employee-emails.ts"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.7.4",

@@ -18,6 +18,8 @@ export default function CaseDetailPage() {
   const [milestone, setMilestone] = useState({ name:'', dueDate:'', notes:'' });
   const [checkItem, setCheckItem] = useState({ title:'', notes:'' });
   const [appt, setAppt] = useState({ title:'', type:'COUNSELLING', startsAt:'', location:'', notes:'' });
+  const [users, setUsers] = useState<any[]>([]);
+  const [canAssign, setCanAssign] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -36,7 +38,7 @@ export default function CaseDetailPage() {
       setImmForm({ country: im.country||'', visaCategory: im.visaCategory||'', purpose: im.purpose||'', eligibilityStatus: im.eligibilityStatus||'', eligibilityNotes: im.eligibilityNotes||'', applicationStatus: im.applicationStatus||'', decisionStatus: im.decisionStatus||'', decisionDate: im.decisionDate ? String(im.decisionDate).slice(0,10) : '' });
     }
   }
-  useEffect(() => { load(); }, [id]);
+  useEffect(() => { load(); fetch('/api/users/options').then(r=>r.ok?r.json():null).then(d=>{ if(d){ setUsers(d.users||[]); setCanAssign(!!d.canAssign); } }).catch(()=>{}); }, [id]);
   useEffect(() => { if (c?.vertical === 'IMMIGRATION') loadImm(); }, [c?.vertical, id]);
 
   async function post(url: string, body: any, reload?: () => void) {
@@ -80,7 +82,13 @@ export default function CaseDetailPage() {
       <div>
         <a href={`/${c.vertical.toLowerCase() === 'academy' ? 'academy' : c.vertical.toLowerCase()}`} className="text-sm text-brand-600 hover:underline">← Back to {c.vertical}</a>
         <h1 className="text-2xl font-bold mt-2">{c.title}</h1>
-        <p className="text-sm text-slate-500">{c.vertical} • {c.status} • {c.person?.firstName} {c.person?.lastName || ''} • Owner: {c.owner?.name || 'Unassigned'}</p>
+        <p className="text-sm text-slate-500">{c.vertical} • {c.status} • {c.person?.firstName} {c.person?.lastName || ''} • Owner: {canAssign ? (
+          <select className="input inline-block w-auto py-0.5 px-2 text-xs align-baseline" aria-label="Case owner" value={c.owner?.id || ''} onChange={async (e) => { const okPatch = await patch(`/api/cases/${id}`, { ownerId: e.target.value || null }); if (!okPatch) setError('Could not reassign owner'); }}>
+            <option value="">Unassigned</option>
+            {users.map((u:any)=><option key={u.id} value={u.id}>{u.name}</option>)}
+            {c.owner && !users.some((u:any)=>u.id===c.owner.id) && <option value={c.owner.id}>{c.owner.name}</option>}
+          </select>
+        ) : (c.owner?.name || 'Unassigned')}</p>
       </div>
       {error && <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded p-2">{error}</div>}
 

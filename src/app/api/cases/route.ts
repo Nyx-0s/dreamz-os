@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, ownedWhere } from '@/lib/rbac';
+import { requirePermission, crmScopeWhere } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const createSchema = z.object({
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const vertical = searchParams.get('vertical') || undefined;
     const cases = await prisma.caseRecord.findMany({
-      where: { deletedAt: null, ...ownedWhere(user), ...(vertical ? { vertical } : {}) },
+      where: { deletedAt: null, ...(await crmScopeWhere(user)), ...(vertical ? { vertical } : {}) },
       include: { person: true, owner: true, pipeline: true, currentStage: true },
       orderBy: { createdAt: 'desc' },
       take: 100,

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 
-type Lead = { id: string; vertical: string; status: string; score?: number | null; interestedService?: string | null; notes?: string | null; nextFollowUpAt?: string | null; createdAt: string; person: { firstName: string; lastName?: string | null; phone?: string | null; email?: string | null }; owner?: { id: string; name: string } | null; source?: { name: string } | null };
+type Lead = { id: string; vertical: string; status: string; score?: number | null; aiQualified?: boolean; aiIntent?: string | null; interestedService?: string | null; notes?: string | null; nextFollowUpAt?: string | null; createdAt: string; person: { firstName: string; lastName?: string | null; phone?: string | null; email?: string | null }; owner?: { id: string; name: string } | null; source?: { name: string } | null };
 type UserOpt = { id: string; name: string; email: string };
 
 const verticals = ['IMMIGRATION','ACADEMY','MBBS','EDUCATION','INFRA','FOUNDATION','GENERAL'];
@@ -18,7 +18,10 @@ export default function LeadsPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
-  const [form, setForm] = useState({ firstName:'', lastName:'', email:'', phone:'', vertical:'IMMIGRATION', interestedService:'', sourceName:'Website', notes:'', score:'' });
+  const emptyForm = { firstName:'', lastName:'', email:'', phone:'', vertical:'IMMIGRATION', interestedService:'', sourceName:'Website', customSource:'', notes:'', score:'', ownerId:'' };
+  const [form, setForm] = useState(emptyForm);
+  const [sources, setSources] = useState<{ id: string; name: string }[]>([]);
+  const [canAssign, setCanAssign] = useState(false);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [bulkStatus, setBulkStatus] = useState('CONTACTED');
@@ -32,11 +35,12 @@ export default function LeadsPage() {
     if (q) params.set('q', q);
     if (statusFilter) params.set('status', statusFilter);
     if (verticalFilter) params.set('vertical', verticalFilter);
-    const [lRes, uRes] = await Promise.all([fetch('/api/leads?' + params.toString()), fetch('/api/users/options').catch(()=>null)]);
+    const [lRes, uRes, sRes] = await Promise.all([fetch('/api/leads?' + params.toString()), fetch('/api/users/options').catch(()=>null), fetch('/api/lead-sources').catch(()=>null)]);
     const data = await lRes.json();
     if (!lRes.ok) setError(data.error || 'Failed to load');
     else { setLeads(data.leads || []); setTotalPages(data.pagination?.pages || 1); setTotal(data.pagination?.total || (data.leads||[]).length); setPage(data.pagination?.page || p); }
-    if (uRes && uRes.ok) { const ud = await uRes.json(); setUsers(ud.users || []); }
+    if (uRes && uRes.ok) { const ud = await uRes.json(); setUsers(ud.users || []); setCanAssign(!!ud.canAssign); }
+    if (sRes && sRes.ok) { const sd = await sRes.json(); setSources(sd.sources || []); }
     setLoading(false);
   }
   useEffect(() => { load(1); try { setSavedViews(JSON.parse(localStorage.getItem('dreamz_lead_views')||'[]')); } catch {} }, []);
@@ -65,11 +69,12 @@ export default function LeadsPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setSaving(true); setError('');
-    const payload = { ...form, score: form.score ? Number(form.score) : undefined };
+    const { customSource, ...rest } = form;
+    const payload = { ...rest, sourceName: (form.sourceName === '__other' ? customSource.trim() : form.sourceName) || undefined, score: form.score ? Number(form.score) : undefined, ownerId: form.ownerId || undefined };
     const res = await fetch('/api/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const data = await res.json(); setSaving(false);
     if (!res.ok) { setError(data.error || 'Failed to create lead'); return; }
-    setForm({ firstName:'', lastName:'', email:'', phone:'', vertical:'IMMIGRATION', interestedService:'', sourceName:'Website', notes:'', score:'' });
+    setForm({ ...emptyForm, sourceName: sources[0]?.name || 'Website', ownerId: form.ownerId });
     await load();
   }
 
@@ -123,7 +128,9 @@ export default function LeadsPage() {
           <div><label className="label">Email</label><input className="input" type="email" value={form.email} onChange={e=>setForm({...form, email:e.target.value})} /></div>
           <div><label className="label">Vertical *</label><select className="input" value={form.vertical} onChange={e=>setForm({...form, vertical:e.target.value})}>{verticals.map(v=><option key={v} value={v}>{v}</option>)}</select></div>
           <div><label className="label">Interested service</label><input className="input" value={form.interestedService} onChange={e=>setForm({...form, interestedService:e.target.value})} /></div>
-          <div><label className="label">Source</label><input className="input" value={form.sourceName} onChange={e=>setForm({...form, sourceName:e.target.value})} /></div>
+          <div><label className="label">Source</label><select className="input" value={form.sourceName} onChange={e=>setForm({...form, sourceName:e.target.value})}>{sources.length === 0 && <option value="Website">Website</option>}{sources.map(s=><option key={s.id} value={s.name}>{s.name}</option>)}<option value="__other">Other (type below)…</option></select></div>
+          <div><label className="label">Assign to (owner)</label><select className="input" value={form.ownerId} onChange={e=>setForm({...form, ownerId:e.target.value})} disabled={!canAssign} title={canAssign ? 'Assign this lead to any active employee' : 'Ask a manager or Team Leader to assign leads to others'}><option value="">Me (default)</option>{users.map((u:any)=><option key={u.id} value={u.id}>{u.name}</option>)}</select>{!canAssign && <div className="text-[11px] text-slate-500 mt-1">New leads are assigned to you. Managers and Team Leaders can assign to anyone.</div>}</div>
+          {form.sourceName === '__other' && <div><label className="label">New source name</label><input className="input" value={form.customSource} onChange={e=>setForm({...form, customSource:e.target.value})} placeholder="e.g. Walk-in" maxLength={60} required /></div>}
           <div><label className="label">Score (0-100)</label><input className="input" type="number" min="0" max="100" value={form.score} onChange={e=>setForm({...form, score:e.target.value})} /></div>
           <div className="md:col-span-4"><label className="label">Notes</label><input className="input" value={form.notes} onChange={e=>setForm({...form, notes:e.target.value})} /></div>
           <div className="md:col-span-4 flex items-center gap-3"><button className="btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Create lead'}</button>{error && <span className="text-sm text-red-600">{error}</span>}</div>
@@ -171,6 +178,7 @@ export default function LeadsPage() {
                       <select className="input py-1 text-xs" value={l.status} onChange={e=>patchLead(l.id, { status: e.target.value })}>
                         {statuses.map(s=><option key={s} value={s}>{s}</option>)}
                       </select>
+                      {l.aiQualified && <div className="mt-1" title={`AI qualified${l.aiIntent ? ' · intent: ' + l.aiIntent : ''}`}><span className="badge badge-success text-[10px]">AI qualified</span></div>}
                     </td>
                     <td>
                       <select className="input py-1 text-xs" value={l.owner?.id || ''} onChange={e=>patchLead(l.id, { ownerId: e.target.value || null })}>

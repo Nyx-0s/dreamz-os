@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, isManagerRole } from '@/lib/rbac';
+import { requirePermission, isFinanceApprover } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
@@ -48,7 +48,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission('finance.*');
-    if (!isManagerRole(user)) return bad('Only finance managers/admins can record reconciliation', 403);
+    if (!isFinanceApprover(user)) return bad('Only MD/CEO approvers can record reconciliation', 403);
+    const { assertSameOrigin } = await import('@/lib/csrf');
+    assertSameOrigin(req);
     const rl = await checkRateLimit({ key: rateLimitKey(req, `finance-recon-write:${user.id}`), limit: 10, windowMs: 60_000 });
     if (!rl.ok) return bad('Too many requests', 429);
     const body = await req.json(); const parsed = schema.safeParse(body);

@@ -1,0 +1,270 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ARRIVAL_UNTIL_MIN, BREAK_ALLOWANCE_MIN, DEPARTURE_FROM_MIN, LUNCH_ALLOWANCE_MIN,
+  REQUIRED_NET_MIN, REQUIRED_SPAN_MIN, formatMinutes, formatOfficeTime, officeMinutesOfDay,
+} from '@/lib/attendance-policy';
+
+type Action = 'IN' | 'OUT' | 'LUNCH_START' | 'LUNCH_END' | 'BREAK_START' | 'BREAK_END';
+
+// Live numbers recomputed in the browser from the server's timestamps, so the timers keep
+// moving between refreshes (and include a lunch/break that is currently running).
+function liveTotals(t: any, nowMs: number) {
+  const inAt = t.checkInAt ? new Date(t.checkInAt).getTime() : null;
+  const outAt = t.checkOutAt ? new Date(t.checkOutAt).getTime() : null;
+  const end = outAt ?? nowMs;
+  const span = inAt != null ? Math.max(0, Math.round((end - inAt) / 60000)) : 0;
+  const bucket = (sessions: any[]) => {
+    let used = 0, marks = 0;
+    for (const s of sessions || []) {
+      const sMs = new Date(s.startedAt).getTime();
+      const eMs = s.endedAt ? new Date(s.endedAt).getTime() : nowMs;
+      used += Math.max(0, Math.round((Math.min(eMs, end) - sMs) / 60000));
+      marks += s.endedAt ? 2 : 1;
+    }
+    return { used, marks };
+  };
+  const lunch = bucket(t.lunch?.sessions);
+  const brk = bucket(t.break?.sessions);
+  const net = inAt != null ? Math.max(0, span - Math.min(span, lunch.used + brk.used)) : 0;
+  return { inAt, outAt, span, lunchUsed: lunch.used, lunchMarks: lunch.marks, breakUsed: brk.used, breakMarks: brk.marks, net };
+}
+
+function Check({ state }: { state: 'ok' | 'fail' | 'pending' }) {
+  const cls = state === 'ok' ? 'text-green-700 bg-green-50 border-green-200' : state === 'fail' ? 'text-red-700 bg-red-50 border-red-200' : 'text-slate-400 bg-slate-50 border-slate-200';
+  return <span className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${cls}`} aria-label={state}>{state === 'ok' ? '✓' : state === 'fail' ? '✗' : '•'}</span>;
+}
+
+export function SelfAttendance({ compact = false }: { compact?: boolean }) {
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState<Action | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch('/api/hrms/attendance/self');
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setErr(d.error || 'Could not load attendance'); return; }
+      setData(d);
+    } catch (e: any) { setErr(e.message || 'Could not load attendance'); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  // Refresh from the server every minute and tick the clock every 15 seconds.
+  useEffect(() => {
+    const refresh = setInterval(load, 60_000);
+    const tick = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => { clearInterval(refresh); clearInterval(tick); };
+  }, [load]);
+
+  async function act(action: Action) {
+    setBusy(action); setErr(''); setMsg('');
+    try {
+      const res = await fetch('/api/hrms/attendance/self', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setErr(d.error || 'Could not save attendance'); return; }
+      setMsg(d.message || '');
+      setData((p: any) => (p ? { ...p, today: d.today } : p));
+      setNowMs(Date.now());
+    } catch (e: any) { setErr(e.message || 'Network error'); }
+    finally { setBusy(null); }
+  }
+
+  if (!data) {
+    return <div className="card p-5 text-sm text-slate-500">{err || 'Loading today\'s attendance…'}</div>;
+  }
+  if (!data.linked) {
+    return (
+      <div className="card p-5">
+        <h2 className="font-semibold">Today&apos;s attendance</h2>
+        <p className="text-sm text-slate-600 mt-2">{data.message || 'No employee profile is linked to this account.'}</p>
+      </div>
+    );
+  }
+
+  const t = data.today;
+  const L = liveTotals(t, nowMs);
+  const policy = t.policy || {};
+  const inOfficeMs = L.inAt != null;
+  const done = !!t.checkOutAt;
+
+  let badge: { text: string; cls: string };
+  if (done) {
+    if (t.status === 'PRESENT') badge = { text: 'Full day', cls: 'bg-green-100 text-green-800 border-green-200' };
+    else if (t.status === 'LATE') badge = { text: 'Late', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
+    else if (t.status === 'HALF_DAY') badge = { text: 'Short day', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
+    else badge = { text: String(t.status || 'Checked out'), cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+  } else if (inOfficeMs) {
+    badge = { text: 'Present — working', cls: 'bg-green-100 text-green-800 border-green-200' };
+  } else if (t.status === 'LEAVE') {
+    badge = { text: 'Marked leave', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+  } else if (t.status) {
+    badge = { text: `HR marked: ${String(t.status).replace('_', ' ').toLowerCase()}`, cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+  } else {
+    badge = { text: 'Not marked yet', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+  }
+
+  const canLunch = t.canCheckOut && !t.active && L.lunchUsed < LUNCH_ALLOWANCE_MIN;
+  const canBreak = t.canCheckOut && !t.active && L.breakUsed < BREAK_ALLOWANCE_MIN;
+  const lateNow = officeMinutesOfDay(new Date(nowMs)) > ARRIVAL_UNTIL_MIN;
+
+  const btn = 'btn-primary disabled:opacity-50';
+  const actions = (
+    <div className="flex flex-wrap items-center gap-2">
+      {t.canCheckIn && !inOfficeMs && (
+        <button className={btn} disabled={!!busy} onClick={() => act('IN')}>{busy === 'IN' ? 'Saving…' : 'Punch in (Mark present)'}</button>
+      )}
+      {t.active === 'LUNCH' && (
+        <button className={btn} disabled={!!busy} onClick={() => act('LUNCH_END')}>{busy === 'LUNCH_END' ? 'Saving…' : 'Lunch punch out'}</button>
+      )}
+      {t.active === 'BREAK' && (
+        <button className={btn} disabled={!!busy} onClick={() => act('BREAK_END')}>{busy === 'BREAK_END' ? 'Saving…' : 'Break punch out'}</button>
+      )}
+      {t.canCheckOut && !t.active && (
+        <>
+          <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canLunch} onClick={() => act('LUNCH_START')} title={canLunch ? 'Start your lunch (40 min a day)' : 'Lunch allowance used up'}>{busy === 'LUNCH_START' ? 'Saving…' : 'Lunch punch in'}</button>
+          <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canBreak} onClick={() => act('BREAK_START')} title={canBreak ? 'Start your break (20 min a day)' : 'Break allowance used up'}>{busy === 'BREAK_START' ? 'Saving…' : 'Break punch in'}</button>
+          <button className="btn-primary disabled:opacity-50" disabled={!!busy} onClick={() => act('OUT')}>{busy === 'OUT' ? 'Saving…' : 'Punch out'}</button>
+        </>
+      )}
+    </div>
+  );
+
+  const notices = (
+    <>
+      {err && <div className="text-sm text-red-700 bg-red-50 border border-red-100 rounded p-2">{err}</div>}
+      {msg && <div className="text-sm text-green-800 bg-green-50 border border-green-100 rounded p-2">{msg}</div>}
+    </>
+  );
+
+  const policyLine = `Office 9:00 AM – 5:30 PM (Mon–Sat) · arrive 9:00–9:45 AM · leave 5:00–5:45 PM · 8h in office incl. 40m lunch + 20m break = 7h net work`;
+
+  // ---------- Compact strip (Workspace dashboard) ----------
+  if (compact) {
+    return (
+      <div className="card p-4 space-y-3" aria-label="Today's attendance">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="font-semibold">Today&apos;s attendance</h2>
+            <span className={`text-[11px] px-2 py-0.5 rounded-full border ${badge.cls}`}>{badge.text}</span>
+            <span className="text-xs text-slate-500">{t.date}</span>
+          </div>
+          {actions}
+        </div>
+        {notices}
+        {inOfficeMs && (
+          <div className="text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+            <span>In: <b className="text-[#1d1d1a]">{formatOfficeTime(t.checkInAt)}</b></span>
+            <span>Out: <b className="text-[#1d1d1a]">{t.checkOutAt ? formatOfficeTime(t.checkOutAt) : '—'}</b></span>
+            <span>In office: <b className="text-[#1d1d1a]">{formatMinutes(L.span)}</b></span>
+            <span>Net work: <b className="text-[#1d1d1a]">{formatMinutes(L.net)}</b></span>
+            <span className={L.lunchUsed > LUNCH_ALLOWANCE_MIN ? 'text-red-700' : ''}>Lunch: {L.lunchUsed}/{LUNCH_ALLOWANCE_MIN}m</span>
+            <span className={L.breakUsed > BREAK_ALLOWANCE_MIN ? 'text-red-700' : ''}>Break: {L.breakUsed}/{BREAK_ALLOWANCE_MIN}m</span>
+          </div>
+        )}
+        {!inOfficeMs && t.status !== 'LEAVE' && (
+          <div className="text-xs text-slate-500">Log in, press <b>Mark present</b>, then mark lunch and break (start + end) and check out when you leave.{lateNow ? ' It is past 9:45 AM — marking now will be recorded as late.' : ''}</div>
+        )}
+        {done && <div className="text-xs text-slate-600">{t.evaluation?.result}</div>}
+      </div>
+    );
+  }
+
+  // ---------- Full card (My Workspace) ----------
+  const arrivedState = L.inAt == null ? 'pending' : (officeMinutesOfDay(new Date(L.inAt)) <= ARRIVAL_UNTIL_MIN ? 'ok' : 'fail');
+  const leftState = L.outAt == null ? 'pending' : (officeMinutesOfDay(new Date(L.outAt)) >= DEPARTURE_FROM_MIN ? 'ok' : 'fail');
+  const spanState = L.inAt == null ? 'pending' : (L.span >= REQUIRED_SPAN_MIN ? 'ok' : (done ? 'fail' : 'pending'));
+  const netState = L.inAt == null ? 'pending' : (L.net >= REQUIRED_NET_MIN ? 'ok' : (done ? 'fail' : 'pending'));
+  const lunchState = L.lunchUsed > LUNCH_ALLOWANCE_MIN ? 'fail' : (t.lunch?.open || L.lunchUsed === 0 ? 'pending' : 'ok');
+  const breakState = L.breakUsed > BREAK_ALLOWANCE_MIN ? 'fail' : (t.break?.open || L.breakUsed === 0 ? 'pending' : 'ok');
+
+  const checks: { state: 'ok' | 'fail' | 'pending'; label: string; detail: string }[] = [
+    { state: arrivedState, label: 'Arrived between 9:00 and 9:45 AM', detail: L.inAt != null ? formatOfficeTime(t.checkInAt) : 'not yet' },
+    { state: leftState, label: 'Left between 5:00 and 5:45 PM', detail: L.outAt != null ? formatOfficeTime(t.checkOutAt) : 'not yet' },
+    { state: spanState, label: '8h 00m in office, including lunch and break', detail: `${formatMinutes(L.span)} so far${L.span < REQUIRED_SPAN_MIN ? ` · ${formatMinutes(REQUIRED_SPAN_MIN - L.span)} to go` : ''}` },
+    { state: netState, label: '7h 00m working time, excluding lunch and break', detail: `${formatMinutes(L.net)} so far${L.net < REQUIRED_NET_MIN ? ` · ${formatMinutes(REQUIRED_NET_MIN - L.net)} to go` : ''}` },
+    { state: lunchState, label: 'Lunch: 40 min a day, marked twice (start and end)', detail: `${L.lunchUsed}m used · ${L.lunchMarks} of 2 marks${L.lunchUsed > LUNCH_ALLOWANCE_MIN ? ` · ${L.lunchUsed - LUNCH_ALLOWANCE_MIN}m over` : ''}` },
+    { state: breakState, label: 'Break: 20 min a day, marked twice (start and end)', detail: `${L.breakUsed}m used · ${L.breakMarks} of 2 marks${L.breakUsed > BREAK_ALLOWANCE_MIN ? ` · ${L.breakUsed - BREAK_ALLOWANCE_MIN}m over` : ''}` },
+  ];
+
+  const sessions = [...(t.lunch?.sessions || []).map((s: any) => ({ ...s, kind: 'Lunch' })), ...(t.break?.sessions || []).map((s: any) => ({ ...s, kind: 'Break' }))]
+    .sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime());
+
+  const stat = (label: string, value: string, extra?: string, warn = false) => (
+    <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] p-3">
+      <div className="text-[11px] uppercase tracking-[0.12em] text-slate-500">{label}</div>
+      <div className={`text-xl font-bold mt-1 ${warn ? 'text-red-700' : 'text-[#171714]'}`}>{value}</div>
+      {extra && <div className="text-xs text-slate-500 mt-0.5">{extra}</div>}
+    </div>
+  );
+
+  return (
+    <div className="card p-5 space-y-4" aria-label="Today's attendance">
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="font-semibold">Today&apos;s attendance</h2>
+            <span className={`text-[11px] px-2 py-0.5 rounded-full border ${badge.cls}`}>{badge.text}</span>
+            <span className="text-xs text-slate-500">{t.date}</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-1">{policyLine}</p>
+        </div>
+        {actions}
+      </div>
+
+      {notices}
+
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        {stat('Check-in', L.inAt != null ? formatOfficeTime(t.checkInAt) : '—', L.inAt != null && arrivedState === 'fail' ? 'late' : undefined)}
+        {stat('Check-out', L.outAt != null ? formatOfficeTime(t.checkOutAt) : '—', done ? String(t.status || '').replace('_', ' ').toLowerCase() : undefined)}
+        {stat('In office', inOfficeMs ? formatMinutes(L.span) : '—', `need ${formatMinutes(REQUIRED_SPAN_MIN)}`)}
+        {stat('Net work', inOfficeMs ? formatMinutes(L.net) : '—', `need ${formatMinutes(REQUIRED_NET_MIN)}`)}
+        {stat('Lunch used', `${L.lunchUsed} / ${LUNCH_ALLOWANCE_MIN} min`, `${L.lunchMarks} of 2 marks`, L.lunchUsed > LUNCH_ALLOWANCE_MIN)}
+        {stat('Break used', `${L.breakUsed} / ${BREAK_ALLOWANCE_MIN} min`, `${L.breakMarks} of 2 marks`, L.breakUsed > BREAK_ALLOWANCE_MIN)}
+      </div>
+
+      {!inOfficeMs && t.status !== 'LEAVE' && (
+        <div className="text-sm text-slate-600">
+          Press <b>Mark present</b> when you reach the office.{lateNow ? ' It is past 9:45 AM, so marking now will be recorded as late.' : ''}
+        </div>
+      )}
+      {t.active === 'LUNCH' && <div className="text-sm text-amber-800">Lunch is running — press <b>End lunch</b> when you are back at your desk.</div>}
+      {t.active === 'BREAK' && <div className="text-sm text-amber-800">Break is running — press <b>End break</b> when you are back.</div>}
+
+      <div>
+        <div className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 mb-2">Full-day checklist</div>
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
+          {checks.map((c) => (
+            <li key={c.label} className="flex items-start gap-2 text-sm">
+              <Check state={c.state} />
+              <span>
+                <span className={c.state === 'fail' ? 'text-red-700' : 'text-[#1d1d1a]'}>{c.label}</span>
+                <span className="text-xs text-slate-500"> — {c.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {sessions.length > 0 && (
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 mb-2">Today&apos;s lunch / break marks</div>
+          <div className="overflow-x-auto"><table className="table"><thead><tr><th>Type</th><th>Started</th><th>Ended</th><th>Duration</th></tr></thead><tbody>
+            {sessions.map((s: any) => (
+              <tr key={s.id}>
+                <td>{s.kind}</td>
+                <td>{formatOfficeTime(s.startedAt)}</td>
+                <td>{s.endedAt ? formatOfficeTime(s.endedAt) : <span className="text-amber-700 font-medium">running…</span>}</td>
+                <td>{formatMinutes(s.endedAt ? (new Date(s.endedAt).getTime() - new Date(s.startedAt).getTime()) / 60000 : (nowMs - new Date(s.startedAt).getTime()) / 60000)}</td>
+              </tr>
+            ))}
+          </tbody></table></div>
+        </div>
+      )}
+
+      {done && <div className="text-sm text-slate-600">{t.evaluation?.result}</div>}
+    </div>
+  );
+}

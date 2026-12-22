@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, isManagerRole } from '@/lib/rbac';
+import { requirePermission, isFinanceApprover } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
@@ -27,9 +27,10 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const d = parsed.data;
     const status = d.status || 'PENDING'; // do not represent unverified as successful by default
-    // Owner policy: all finances need MD or CEO approval. Enforce manager+ for final states.
-    if (['RECEIVED','REFUNDED','FAILED'].includes(status) && !isManagerRole(user)) {
-      return bad('Only authorized finance approvers can record finalized payment status', 403);
+    // Owner policy: all finances need MD or CEO approval. Staff/Finance Managers record requests (PENDING);
+    // only MD / CEO (or the owner's Super Admin break-glass role) can record a finalized status directly.
+    if (['RECEIVED','REFUNDED','FAILED'].includes(status) && !isFinanceApprover(user)) {
+      return bad('Only MD/CEO approvers can record finalized payment status', 403);
     }
     const rl = await checkRateLimit({ key: rateLimitKey(req, `finance-payments-write:${user.id}`), limit: 30, windowMs: 60_000 });
     if (!rl.ok) return bad('Too many requests', 429);

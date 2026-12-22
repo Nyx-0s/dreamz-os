@@ -8,7 +8,8 @@
 - **System User:** `dreamz_os_crm` (ID: `61597990946792`)
 - **Ad Account ID:** `799576411178640`
 - **Webhook Subscription Field:** `leadgen`
-- **Intended Callback URL:** `https://os.dreamzpower.com/api/integrations/meta/leads`
+- **Confirmed Live Vercel Callback URL:** `https://www.dreamzpower.xyz/api/integrations/meta/leads`
+  *(Do NOT use `os.dreamzpower.com` — it serves WordPress. Do NOT use apex `dreamzpower.xyz` — it redirects 308.)*
 - **Business Verification Status:** `IN REVIEW`
 
 ## 2. Activation Lifecycle (Never Skip Stages)
@@ -34,9 +35,9 @@ Do **not** reuse any credentials previously exposed in chat messages. Generate a
 1. Complete **Business Verification** for `DREAM POWER ROHTAK` (currently `IN REVIEW`).
 2. Rotate the App Secret and generate a new System User token for `dreamz_os_crm`.
 3. Assign Page `108731785458458` (Leads Access Manager) and Ad Account `799576411178640` to `dreamz_os_crm`.
-4. Deploy Dreamz OS so `https://os.dreamzpower.com/api/integrations/meta/leads` is reachable over HTTPS.
+4. Verify Dreamz OS is deployed to Vercel at `https://www.dreamzpower.xyz/api/integrations/meta/leads`.
 5. In Meta App Dashboard → **Webhooks** → **Page**:
-   - Callback URL: `https://os.dreamzpower.com/api/integrations/meta/leads`
+   - Callback URL: `https://www.dreamzpower.xyz/api/integrations/meta/leads`
    - Verify Token: exact value of `META_WEBHOOK_VERIFY_TOKEN`
    - Subscribe to field: `leadgen`
 6. Confirm Page subscription via `POST /api/integrations/meta/verify` with `{"action":"subscribe"}` or verify with `{"action":"verify"}`.

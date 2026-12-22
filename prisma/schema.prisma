@@ -93,29 +93,37 @@ model OrganizationUnit {
 }
 
 model User {
-  id                     String                  @id @default(uuid())
-  email                  String                  @unique
-  name                   String
-  passwordHash           String
-  status                 UserStatus              @default(ACTIVE)
-  orgUnitId              String?
-  orgUnit                OrganizationUnit?       @relation(fields: [orgUnitId], references: [id])
-  employee               Employee?
-  roles                  UserRole[]
-  ownedLeads             Lead[]                  @relation("LeadOwner")
-  ownedCases             CaseRecord[]            @relation("CaseOwner")
-  assignedTasks          Task[]                  @relation("TaskAssignee")
-  createdTasks           Task[]                  @relation("TaskCreator")
-  interactions           Interaction[]
-  auditLogs              AuditLog[]              @relation("AuditActor")
-  notifications          Notification[]
-  issuedDevices          EmployeeDevice[]        @relation("DeviceIssuedBy")
-  automationRuleSettings AutomationRuleSetting[] @relation("AutomationRuleUpdatedBy")
-  sentMessages           InternalMessage[]       @relation("MessageSender")
-  receivedMessages       InternalMessage[]       @relation("MessageRecipient")
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @updatedAt
-  deletedAt              DateTime?
+  id                      String                  @id @default(uuid())
+  email                   String                  @unique
+  name                    String
+  passwordHash            String
+  // Additive password policy (2026-12-17): admins issue temporary passwords that must be rotated on first sign-in.
+  mustChangePassword      Boolean                 @default(false)
+  passwordChangedAt       DateTime?
+  status                  UserStatus              @default(ACTIVE)
+  orgUnitId               String?
+  orgUnit                 OrganizationUnit?       @relation(fields: [orgUnitId], references: [id])
+  employee                Employee?
+  roles                   UserRole[]
+  // Per-user permission grants: extra permissions for this one person, on top of their role bundle.
+  permissions             UserPermission[]
+  ownedLeads              Lead[]                  @relation("LeadOwner")
+  ownedCases              CaseRecord[]            @relation("CaseOwner")
+  assignedTasks           Task[]                  @relation("TaskAssignee")
+  createdTasks            Task[]                  @relation("TaskCreator")
+  interactions            Interaction[]
+  auditLogs               AuditLog[]              @relation("AuditActor")
+  notifications           Notification[]
+  issuedDevices           EmployeeDevice[]        @relation("DeviceIssuedBy")
+  automationRuleSettings  AutomationRuleSetting[] @relation("AutomationRuleUpdatedBy")
+  sentMessages            InternalMessage[]       @relation("MessageSender")
+  receivedMessages        InternalMessage[]       @relation("MessageRecipient")
+  conversationMemberships ConversationMember[]    @relation("ConversationMemberships")
+  createdConversations    Conversation[]          @relation("ConversationCreatedBy")
+  chatMessages            ChatMessage[]           @relation("ChatMessagesSent")
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+  deletedAt               DateTime?
 }
 
 model Role {
@@ -134,6 +142,20 @@ model Permission {
   key         String           @unique // e.g. crm.leads.read
   description String?
   roles       RolePermission[]
+  users       UserPermission[]
+}
+
+/// Direct grant of one permission to one user (additive to what their roles already give).
+model UserPermission {
+  userId       String
+  permissionId String
+  grantedById  String?
+  createdAt    DateTime   @default(now())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, permissionId])
+  @@index([permissionId])
 }
 
 model RolePermission {
@@ -241,6 +263,15 @@ model Lead {
   tasks             Task[]
   cases             CaseRecord[]
   metaReceipts      MetaLeadWebhookReceipt[]
+  // AI qualification call result (filled by the AI-call callback)
+  aiQualified       Boolean           @default(false)
+  aiIntent          String?
+  aiSummary         String?
+  aiRequirements    String?
+  aiCallStatus      String? // QUEUED | NOT_CONFIGURED | DISPATCHED | COMPLETED | FAILED
+  aiUpdatedAt       DateTime?
+  intakeEvents      LeadIntakeEvent[]
+  aiCalls           AiCallRequest[]
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   deletedAt         DateTime?
@@ -252,6 +283,52 @@ model Lead {
   @@index([metaAdId, createdAt])
   @@index([metaFormId, createdAt])
   @@index([metaPageId, createdAt])
+  @@index([aiQualified])
+}
+
+// One row per webhook delivery from Meta Lead Ads / Google Ads lead forms (idempotency + trace).
+model LeadIntakeEvent {
+  id         String   @id @default(uuid())
+  provider   String // META | GOOGLE
+  externalId String // Meta leadgen_id or Google lead_id
+  status     String // IMPORTED | DUPLICATE | PENDING | NEEDS_CREDENTIALS | FAILED
+  detail     String?
+  leadId     String?
+  lead       Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  payload    Json?
+  createdAt  DateTime @default(now())
+
+  @@unique([provider, externalId])
+  @@index([createdAt])
+}
+
+// An AI qualification call for a lead: requested by automation/manual, completed by the provider callback.
+model AiCallRequest {
+  id              String    @id @default(uuid())
+  leadId          String
+  lead            Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  phone           String
+  status          String    @default("QUEUED") // QUEUED | NOT_CONFIGURED | DISPATCHED | COMPLETED | FAILED
+  provider        String?
+  externalId      String?
+  summary         String?
+  requirements    String?
+  intent          String?
+  score           Int?
+  qualified       Boolean?
+  recordingUrl    String?
+  transcript      String?
+  durationSeconds Int?
+  error           String?
+  autoQualify     Boolean   @default(true)
+  requestedAt     DateTime  @default(now())
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([leadId])
+  @@index([status])
+  @@index([externalId])
 }
 
 model Interaction {
@@ -589,17 +666,25 @@ model Enrollment {
 }
 
 model AttendanceRecord {
-  id           String           @id @default(uuid())
-  enrollmentId String?
-  enrollment   Enrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
-  employeeId   String?
-  employee     Employee?        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  date         DateTime
-  status       AttendanceStatus
-  remarks      String?
-  createdAt    DateTime         @default(now())
+  id            String           @id @default(uuid())
+  enrollmentId  String?
+  enrollment    Enrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  employeeId    String?
+  employee      Employee?        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date          DateTime
+  status        AttendanceStatus
+  remarks       String?
+  // Self check-in / check-out (office hours policy). HR-marked rows leave these empty.
+  checkInAt     DateTime?
+  checkOutAt    DateTime?
+  lunchMinutes  Int?
+  breakMinutes  Int?
+  workedMinutes Int? // net working minutes = (out - in) - lunch - break
+  source        String? // SELF = marked by the employee from their own login
+  createdAt     DateTime         @default(now())
 
   @@index([date])
+  @@index([employeeId, date])
 }
 
 model AssessmentResult {
@@ -973,6 +1058,46 @@ model InternalMessage {
   @@index([senderId, createdAt])
 }
 
+model Conversation {
+  id          String               @id @default(uuid())
+  type        String               @default("DIRECT") // DIRECT | GROUP
+  name        String?
+  directKey   String?              @unique // "userA:userB" (sorted) for DIRECT chats; null for groups
+  createdById String?
+  createdBy   User?                @relation("ConversationCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  members     ConversationMember[]
+  messages    ChatMessage[]
+
+  @@index([updatedAt])
+}
+
+model ConversationMember {
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation("ConversationMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime?
+  joinedAt       DateTime     @default(now())
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation("ChatMessagesSent", fields: [senderId], references: [id])
+  body           String
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
 model AutomationRuleSetting {
   id              String    @id @default(uuid())
   ruleId          String    @unique
@@ -1212,4 +1337,77 @@ model MetaAdSpendRecord {
   @@unique([adAccountId, campaignId, adsetId, adId, date])
   @@index([adAccountId, date])
   @@index([campaignId, date])
+}
+
+// ---------------------------------------------------------------------------
+// Legal & compliance vault: a company legal-document register (PoA, statutory
+// registrations, policies...) and the private file store behind it, including
+// files mirrored from the owner's Google Drive folder.
+// ---------------------------------------------------------------------------
+
+model LegalRegisterItem {
+  id          String     @id @default(uuid())
+  title       String
+  category    String     @default("Other")
+  status      String     @default("REQUIRED") // REQUIRED | ON_FILE | RENEWAL_DUE | EXPIRED | NOT_APPLICABLE
+  expiryDate  DateTime?
+  notes       String?
+  sortOrder   Int        @default(100)
+  fileId      String?    @unique
+  file        LegalFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  updatedById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([category, sortOrder])
+}
+
+model LegalFile {
+  id              String               @id @default(uuid())
+  title           String
+  fileName        String
+  folderPath      String?
+  mimeType        String?
+  sizeBytes       Int?
+  storageKey      String
+  source          String               @default("UPLOAD") // UPLOAD | DRIVE
+  driveFileId     String?              @unique
+  driveModifiedAt DateTime?
+  uploadedById    String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  registerItem    LegalRegisterItem?
+  accessLogs      LegalFileAccessLog[]
+
+  @@index([folderPath])
+  @@index([source])
+}
+
+model LegalFileAccessLog {
+  id        String    @id @default(uuid())
+  fileId    String
+  file      LegalFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  userId    String?
+  action    String // UPLOAD | DOWNLOAD | DRIVE_SYNC | DELETE
+  createdAt DateTime  @default(now())
+
+  @@index([fileId, createdAt])
+}
+
+model LegalSignature {
+  id             String   @id @default(uuid())
+  userId         String
+  fullName       String
+  email          String?
+  documentTitle  String
+  registerItemId String?
+  fileId         String?
+  signedAt       DateTime @default(now())
+  ip             String?
+  userAgent      String?
+
+  @@index([userId])
+  @@index([registerItemId])
+  @@index([fileId])
+  @@index([signedAt])
 }

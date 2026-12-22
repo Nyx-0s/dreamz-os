@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { bad, handleApiError } from '@/lib/api';
-import { requireUser, hasPermission } from '@/lib/rbac';
+import { requireUser, canManageEmployee } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
@@ -9,11 +9,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const user = await requireUser();
     const item = await prisma.payrollItem.findUnique({ where: { id: params.id }, include: { employee: true, payrollRun: true, payments: true } });
     if (!item) return bad('Payslip not found', 404);
-    const isHr = hasPermission(user, 'hrms.*');
-    if (!isHr) {
-      const selfEmp = await prisma.employee.findFirst({ where: { userId: user.id } });
-      if (!selfEmp || selfEmp.id !== item.employeeId) return bad('Forbidden', 403);
-    }
+    // Self, team/department (Team Leader) or HR admin only — a generic hrms.* permission alone is not enough.
+    if (!(await canManageEmployee(user, item.employeeId, { allowSelf: true }))) return bad('Forbidden', 403);
     const payslipNo = `PS-${item.id.slice(0,8).toUpperCase()}`;
     await auditLog({ actorId: user.id, action: 'DOWNLOAD_PAYSLIP', entityType: 'PayrollItem', entityId: item.id, summary: `Downloaded payslip ${payslipNo}` });
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Payslip ${payslipNo}</title>

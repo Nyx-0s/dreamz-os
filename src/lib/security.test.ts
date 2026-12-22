@@ -28,7 +28,31 @@ describe('security guardrails', () => {
         expect(s).toContain('verifySignature(');
         continue;
       }
-      const hasGuard = s.includes('requirePermission(') || s.includes('requireUser(') || s.includes('getSessionUser(') || s.includes('authenticateDevice(') || s.includes('verifyIntelligenceApiKey(');
+      // Lead intake / AI-call webhooks cannot log in either: they verify a provider signature or a shared secret.
+      const relPosix = rel.split(path.sep).join('/');
+      if (relPosix === 'src/app/api/integrations/leads/meta/route.ts') {
+        expect(s).toContain('metaSignature(');
+        expect(s).toContain('META_APP_SECRET');
+        continue;
+      }
+      if (relPosix === 'src/app/api/integrations/leads/google/route.ts') {
+        expect(s).toContain('safeEqualText(');
+        expect(s).toContain('GOOGLE_ADS_LEAD_FORM_KEY');
+        continue;
+      }
+      if (relPosix === 'src/app/api/integrations/ai-call/callback/route.ts') {
+        expect(s).toContain('safeEqualText(');
+        expect(s).toContain('AI_CALL_WEBHOOK_SECRET');
+        continue;
+      }
+      const hasGuard =
+        s.includes('requirePermission(') ||
+        s.includes('requireUser(') ||
+        s.includes('getSessionUser(') ||
+        s.includes('requireAdminRole(') ||
+        s.includes('requireFinanceApprover(') ||
+        s.includes('authenticateDevice(') ||
+        s.includes('verifyIntelligenceApiKey(');
       if (!hasGuard) missing.push(rel);
     }
     expect(missing).toEqual([]);
@@ -54,7 +78,11 @@ describe('security guardrails', () => {
       'src/app/api/education/applications/[id]/offers/route.ts',
       'src/app/api/documents/upload/route.ts',
     ];
-    const missing = mustHaveOwnership.filter(f => !fs.readFileSync(path.join(process.cwd(), f), 'utf8').includes('assertRecordAccess'));
+    // assertCrmRecordAccess is the team-aware successor of assertRecordAccess (own / team / department scope).
+    const missing = mustHaveOwnership.filter(f => {
+      const s = fs.readFileSync(path.join(process.cwd(), f), 'utf8');
+      return !s.includes('assertRecordAccess') && !s.includes('assertCrmRecordAccess');
+    });
     expect(missing).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { VerticalCases } from '@/components/vertical-cases';
+import { BulkAttendanceGrid } from '@/components/bulk-attendance';
 
 export default function AcademyPage() {
   const [courses, setCourses] = useState<any[]>([]);
@@ -19,6 +20,10 @@ export default function AcademyPage() {
   const [attForm, setAttForm] = useState({ enrollmentId:'', date:new Date().toISOString().slice(0,10), status:'PRESENT', remarks:'' });
   const [assessForm, setAssessForm] = useState({ enrollmentId:'', type:'MOCK', subject:'Overall', score:'', maxScore:'9' });
   const [chargeForm, setChargeForm] = useState({ enrollmentId:'', description:'', amount:'', dueDate:'' });
+  const [bulkBatchId, setBulkBatchId] = useState('');
+  const [bulkDate, setBulkDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bulkExisting, setBulkExisting] = useState<Record<string, string>>({});
+  const [bulkTick, setBulkTick] = useState(0);
 
   async function load() {
     const [c,b,e,p,emp,a,as,ch] = await Promise.all([
@@ -38,6 +43,18 @@ export default function AcademyPage() {
     setAssessForm(f=>({ ...f, enrollmentId: f.enrollmentId || e.enrollments?.[0]?.id || '' }));
   }
   useEffect(()=>{ load(); }, []);
+  useEffect(() => { setBulkBatchId((b) => b || batches[0]?.id || ''); }, [batches]);
+  useEffect(() => {
+    if (!bulkBatchId || !bulkDate) { setBulkExisting({}); return; }
+    let cancelled = false;
+    fetch('/api/academy/attendance?batchId=' + encodeURIComponent(bulkBatchId) + '&date=' + encodeURIComponent(bulkDate)).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (cancelled || !d) return;
+      const map: Record<string, string> = {};
+      for (const rec of d.records || []) if (rec.enrollmentId) map[rec.enrollmentId] = rec.status;
+      setBulkExisting(map);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [bulkBatchId, bulkDate, bulkTick, enrollments.length]);
 
   async function post(url:string, body:any, okMsg:string) {
     setErr(''); setMsg('');
@@ -102,6 +119,28 @@ export default function AcademyPage() {
             {enrollments.map((en:any)=><tr key={en.id}><td>{en.person?.firstName} {en.person?.lastName||''}</td><td>{en.batch?.name}</td><td>{en.status}</td><td>₹{Number(en.feeAmount||0).toLocaleString('en-IN')}</td></tr>)}
             {enrollments.length===0 && <tr><td colSpan={4} className="py-4 text-slate-500">No enrollments yet.</td></tr>}
           </tbody></table></div>
+        </div>
+
+        <div className="card p-5">
+          <h2 className="font-semibold mb-1">Bulk attendance <span className="text-xs font-normal text-slate-500">— whole batch, one save</span></h2>
+          <p className="text-xs text-slate-500 mb-4">Pick a batch and date: every enrolled student is listed, tap Present / Absent / Late and save once. Saved picks for that day are pre-filled.</p>
+          <label className="block mb-3">
+            <div className="text-xs text-slate-500 mb-1">Batch</div>
+            <select className="input w-full" value={bulkBatchId} onChange={e=>setBulkBatchId(e.target.value)}>
+              {batches.length === 0 && <option value="">No batches yet</option>}
+              {batches.map((b:any)=><option key={b.id} value={b.id}>{b.name}{b.course?.name ? ` — ${b.course.name}` : ''}</option>)}
+            </select>
+          </label>
+          <BulkAttendanceGrid
+            rows={enrollments.filter((en:any)=>en.batchId === bulkBatchId).map((en:any)=>({ id: en.id, name: `${en.person?.firstName || ''} ${en.person?.lastName || ''}`.trim() || 'Student', meta: en.status && en.status !== 'ACTIVE' ? en.status : undefined }))}
+            date={bulkDate}
+            onDateChange={setBulkDate}
+            existing={bulkExisting}
+            saveUrl="/api/academy/attendance/bulk"
+            buildBody={(date, marks) => ({ batchId: bulkBatchId, date, rows: marks.map((m) => ({ enrollmentId: m.id, status: m.status })) })}
+            onSaved={(m) => { setMsg(m); setErr(''); setBulkTick((t) => t + 1); load(); }}
+            emptyText={bulkBatchId ? 'No students are enrolled in this batch yet.' : 'Create a batch and enrol students first.'}
+          />
         </div>
 
         <div className="card p-5">

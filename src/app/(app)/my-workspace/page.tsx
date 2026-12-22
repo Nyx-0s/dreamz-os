@@ -1,11 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { SelfAttendance } from '@/components/self-attendance';
 
 export default function MyWorkspacePage() {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
-  const [leaveForm, setLeaveForm] = useState({ type:'CASUAL', startDate:'', endDate:'', reason:'' });
+  const [leaveForm, setLeaveForm] = useState({ type:'PAID', startDate:'', endDate:'', reason:'' });
   const [breaks, setBreaks] = useState<any[]>([]);
   const [breakType, setBreakType] = useState('BREAK');
 
@@ -27,7 +28,7 @@ export default function MyWorkspacePage() {
     const d = await res.json();
     if (!res.ok) { setErr(d.error || 'Failed'); return; }
     setMsg('Leave request submitted');
-    setLeaveForm({ type:'CASUAL', startDate:'', endDate:'', reason:'' });
+    setLeaveForm({ type:'PAID', startDate:'', endDate:'', reason:'' });
     await load();
   }
 
@@ -77,6 +78,8 @@ export default function MyWorkspacePage() {
           <div className="card p-5"><div className="text-sm text-slate-500">Status</div><div className="font-semibold mt-1">{emp.status}</div></div>
         </div>
 
+        <SelfAttendance />
+
         <div className="card p-5">
           <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
             <div><h2 className="font-semibold">Breaks</h2><p className="text-xs text-slate-500">Start/end your break (logged).</p></div>
@@ -101,7 +104,7 @@ export default function MyWorkspacePage() {
           <div className="card p-5">
             <h2 className="font-semibold mb-3">Request leave</h2>
             <form className="grid grid-cols-2 gap-3" onSubmit={submitLeave}>
-              <select className="input" value={leaveForm.type} onChange={e=>setLeaveForm({...leaveForm,type:e.target.value})}>{['CASUAL','SICK','EARNED','UNPAID'].map(t=><option key={t}>{t}</option>)}</select>
+              <select className="input" value={leaveForm.type} onChange={e=>setLeaveForm({...leaveForm,type:e.target.value})} aria-label="Leave type"><option value="PAID">Paid leave</option></select>
               <input className="input" placeholder="Reason" value={leaveForm.reason} onChange={e=>setLeaveForm({...leaveForm,reason:e.target.value})} />
               <input className="input" type="date" value={leaveForm.startDate} onChange={e=>setLeaveForm({...leaveForm,startDate:e.target.value})} required />
               <input className="input" type="date" value={leaveForm.endDate} onChange={e=>setLeaveForm({...leaveForm,endDate:e.target.value})} required />

@@ -6,7 +6,9 @@ import { requirePermission, isManagerRole } from '@/lib/rbac';
 export async function GET(req: NextRequest) {
   try {
     const user = await requirePermission('settings.*').catch(async () => await requirePermission('reports.*'));
-    if (!isManagerRole(user)) return bad('Forbidden', 403);
+    // Audit explorer: admin roles and the HR Manager (for HR/payroll accountability) only.
+    const { isAdminRole } = await import('@/lib/rbac');
+    if (!isAdminRole(user) && !user.roles.includes('HR Manager')) return bad('Forbidden', 403);
     const sp = new URL(req.url).searchParams;
     const entityType = sp.get('entityType') || undefined;
     const action = sp.get('action') || undefined;

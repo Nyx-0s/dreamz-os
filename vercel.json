@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/integrations/meta/process",
+      "schedule": "0 6 * * *"
+    }
+  ]
+}

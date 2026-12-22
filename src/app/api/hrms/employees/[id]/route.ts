@@ -10,6 +10,8 @@ const schema = z.object({ firstName: z.string().optional(), lastName: z.string()
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission('hrms.*');
+    const { isManagerRole } = await import('@/lib/rbac');
+    if (!isManagerRole(user)) return bad('Only HR managers/admins can edit employee records', 403);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const before = await prisma.employee.findUnique({ where: { id: params.id } });

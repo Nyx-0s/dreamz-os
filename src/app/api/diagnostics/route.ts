@@ -1,4 +1,4 @@
-﻿import { ok, bad, handleApiError } from '@/lib/api';
+import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, isManagerRole, hasPermission } from '@/lib/rbac';
 import { prisma } from '@/lib/prisma';
 import fs from 'fs';

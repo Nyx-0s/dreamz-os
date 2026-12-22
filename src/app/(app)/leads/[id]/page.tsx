@@ -67,6 +67,35 @@ export default function LeadDetailPage() {
       </div>
       {error && <div className="text-sm text-red-600">{error}</div>}
 
+      {(() => {
+        const ai = (lead.aiCalls || [])[0];
+        const hasResult = !!(lead.aiSummary || lead.aiRequirements || lead.aiIntent || (ai && ai.recordingUrl));
+        return (
+          <div className="card p-5 space-y-3" aria-label="AI qualification call">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-semibold">AI qualification call</h2>
+              {lead.aiQualified ? <span className="badge badge-success">AI qualified</span> : lead.aiUpdatedAt ? <span className="badge badge-muted">Not qualified by AI</span> : null}
+              {lead.aiCallStatus && <span className={`badge ${lead.aiCallStatus === 'COMPLETED' ? 'badge-info' : lead.aiCallStatus === 'FAILED' ? 'badge-danger' : lead.aiCallStatus === 'NOT_CONFIGURED' ? 'badge-warn' : 'badge-info'}`}>Call: {String(lead.aiCallStatus).replace('_', ' ').toLowerCase()}</span>}
+            </div>
+            {lead.aiCallStatus === 'NOT_CONFIGURED' && <p className="text-sm text-amber-800">An AI call was requested for this lead, but the AI-calling provider is not connected yet (AI_CALL_PROVIDER_URL / AI_CALL_API_KEY missing on the server). No call was made.</p>}
+            {lead.aiCallStatus === 'DISPATCHED' && <p className="text-sm text-slate-600">The AI qualification call has been requested. Its summary, requirements, intent, recording and qualified result will appear here when the provider reports back.</p>}
+            {lead.aiCallStatus === 'FAILED' && <p className="text-sm text-red-700">The AI call could not be completed{ai?.error ? `: ${ai.error}` : '.'}</p>}
+            {hasResult ? (
+              <>
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                  <div><span className="text-slate-500">Intent:</span> <span className="font-medium">{lead.aiIntent || '—'}</span></div>
+                  <div><span className="text-slate-500">Score:</span> <span className="font-medium">{lead.score != null ? `${lead.score}/100` : '—'}</span></div>
+                </div>
+                {lead.aiSummary && <div className="text-sm"><div className="text-slate-500 text-xs uppercase tracking-[0.12em] mb-1">AI summary / remark</div><div className="whitespace-pre-wrap">{lead.aiSummary}</div></div>}
+                {lead.aiRequirements && <div className="text-sm"><div className="text-slate-500 text-xs uppercase tracking-[0.12em] mb-1">Requirements understood</div><div className="whitespace-pre-wrap">{lead.aiRequirements}</div></div>}
+                {ai?.recordingUrl ? <div className="text-sm"><a className="btn-secondary text-xs" href={ai.recordingUrl} target="_blank" rel="noopener noreferrer">▶ Play call recording</a>{ai.durationSeconds != null && <span className="text-xs text-slate-500 ml-2">({Math.floor(ai.durationSeconds / 60)}m {ai.durationSeconds % 60}s)</span>}</div> : null}
+                {ai?.transcript && <details className="text-sm"><summary className="cursor-pointer text-slate-600">Call transcript</summary><div className="whitespace-pre-wrap text-xs text-slate-600 mt-2 max-h-64 overflow-auto">{ai.transcript}</div></details>}
+              </>
+            ) : (!lead.aiCallStatus && <p className="text-sm text-slate-500">No AI call yet. When an AI qualification call completes, its summary, requirements, intent and recording appear here, and a qualified lead is moved to QUALIFIED automatically.</p>)}
+          </div>
+        );
+      })()}
+
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="card p-5 space-y-3">
           <h2 className="font-semibold">Lead details</h2>

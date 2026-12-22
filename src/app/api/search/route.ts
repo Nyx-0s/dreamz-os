@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requireUser, hasPermission, isManagerRole, ownedWhere } from '@/lib/rbac';
+import { requireUser, hasPermission, isManagerRole, isHrAdmin, crmScopeWhere, scopedEmployeeIds } from '@/lib/rbac';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 export async function GET(req: NextRequest) {
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 
     const take = 5;
     const groups: any[] = [];
-    const leadScope = ownedWhere(user) as any;
+    const leadScope = (await crmScopeWhere(user)) as any;
 
     if (hasPermission(user, 'crm.*')) {
       const leads = await prisma.lead.findMany({
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (hasPermission(user, 'crm.*') || hasPermission(user, 'pipelines.*')) {
-      const caseWhere: any = { AND: [{ deletedAt: null }, isManagerRole(user) ? {} : { OR: [{ ownerId: user.id }, { ownerId: null }] }, { OR: [
+      const caseWhere: any = { AND: [{ deletedAt: null }, leadScope, { OR: [
         { title: { contains: q, mode: 'insensitive' } },
         { person: { firstName: { contains: q, mode: 'insensitive' } } },
         { person: { lastName: { contains: q, mode: 'insensitive' } } },
@@ -48,11 +48,13 @@ export async function GET(req: NextRequest) {
       groups.push({ type: 'Tasks', items: tasks.map(t => ({ id: t.id, title: t.title, subtitle: `${t.status}${t.priority ? ' · '+t.priority : ''}`, href: `/dashboard` })) });
     }
 
-    if (hasPermission(user, 'hrms.*') || isManagerRole(user)) {
-      const employees = await prisma.employee.findMany({ where: { deletedAt: null, OR: [{ firstName: { contains: q, mode: 'insensitive' } }, { lastName: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }, { employeeCode: { contains: q, mode: 'insensitive' } }] }, take, orderBy: { createdAt: 'desc' } });
-      groups.push({ type: 'Employees', items: employees.map(e => ({ id: e.id, title: `${e.firstName} ${e.lastName || ''}`.trim(), subtitle: `${e.department || ''} ${e.designation || ''}`.trim() || 'Employee', href: `/hrms` })) });
-    } else {
-      // self: allow finding own record only by exact-ish name? skip to avoid leak.
+    if (hasPermission(user, 'hrms.*') || isHrAdmin(user)) {
+      // Only HR admins search the whole directory; everyone else is limited to their own scoped employee records.
+      const ids = isHrAdmin(user) ? null : await scopedEmployeeIds(user);
+      if (ids === null || ids.length > 0) {
+        const employees = await prisma.employee.findMany({ where: { deletedAt: null, ...(ids !== null ? { id: { in: ids } } : {}), OR: [{ firstName: { contains: q, mode: 'insensitive' } }, { lastName: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }, { employeeCode: { contains: q, mode: 'insensitive' } }] }, take, orderBy: { createdAt: 'desc' } });
+        groups.push({ type: 'Employees', items: employees.map(e => ({ id: e.id, title: `${e.firstName} ${e.lastName || ''}`.trim(), subtitle: `${e.department || ''} ${e.designation || ''}`.trim() || 'Employee', href: `/hrms` })) });
+      }
     }
 
     if (hasPermission(user, 'documents.*')) {

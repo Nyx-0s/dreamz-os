@@ -305,12 +305,22 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     expect(res.status).toBe(403);
   });
 
-  it('allows finance payment status PATCH to RECEIVED and updates charge (DB-backed)', async () => { if (!dbAvailable) return;
+  it('finance roles cannot finalize a payment; an MD/CEO approver marks it RECEIVED and updates the charge (DB-backed)', async () => { if (!dbAvailable) return;
     const charge = await prisma.charge.create({ data: { description:'RBAC Status Charge', amount: 700, currency:'INR', status:'PENDING' } });
     const payment = await prisma.payment.create({ data: { amount: 700, mode:'CASH', status:'PENDING', reference:'RBAC-STAT' } });
     await prisma.paymentAllocation.create({ data: { paymentId: payment.id, chargeId: charge.id, amount: 700 } });
-    sessionState.user = makeUser({ id: owner.id, roles: ['Finance'], permissions: ['finance.*'] });
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
+
+    // Owner policy (2026-12-17): the finance desk records/requests; only MD / CEO / Super Admin approve.
+    for (const roles of [['Finance'], ['Finance Manager']]) {
+      sessionState.user = makeUser({ id: owner.id, roles, permissions: ['finance.*'] });
+      const denied = await PATCH(new Request('http://localhost/api/finance/payments/'+payment.id, { method:'PATCH', body: JSON.stringify({ status:'RECEIVED' }) }) as any, { params: { id: payment.id } });
+      expect(denied.status).toBe(403);
+    }
+    expect((await prisma.payment.findUnique({ where:{ id: payment.id } }))?.status).toBe('PENDING');
+    expect((await prisma.charge.findUnique({ where:{ id: charge.id } }))?.status).toBe('PENDING');
+
+    sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['finance.*'] });
     const res = await PATCH(new Request('http://localhost/api/finance/payments/'+payment.id, { method:'PATCH', body: JSON.stringify({ status:'RECEIVED' }) }) as any, { params: { id: payment.id } });
     expect(res.status).toBe(200);
     const chargeAfter = await prisma.charge.findUnique({ where:{ id: charge.id } });
@@ -410,10 +420,17 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     expect(Array.isArray(body.leads)).toBe(true);
     expect(body.leads.length).toBeLessThanOrEqual(1);
   });
-  it('allows HRMS payroll run status transition DRAFT->PROCESSED (DB-backed)', async () => { if (!dbAvailable) return;
+  it('HR Manager can prepare a payroll run but only an MD/CEO approver can move it DRAFT->PROCESSED (DB-backed)', async () => { if (!dbAvailable) return;
     const run = await prisma.payrollRun.create({ data:{ periodStart:new Date('2026-10-01'), periodEnd:new Date('2026-10-31'), status:'DRAFT', notes:'rbac' } });
-    sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
     const { PATCH } = await import('../app/api/hrms/payroll-runs/[id]/route');
+
+    // Owner policy (2026-12-17): payroll approval (PROCESSED/PAID) is reserved for MD / CEO / Super Admin.
+    sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
+    const denied = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: { id: run.id } });
+    expect(denied.status).toBe(403);
+    expect((await prisma.payrollRun.findUnique({ where:{ id: run.id } }))?.status).toBe('DRAFT');
+
+    sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['hrms.*'] });
     const res = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: { id: run.id } });
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -453,10 +470,34 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const res = await GET(new Request('http://localhost/api/hrms/leaves/balances?employeeId='+emp.id+'&year=2026') as any);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.balances.length).toBeGreaterThan(0);
-    const casual = body.balances.find((b:any)=>b.leaveType==='CASUAL');
-    expect(casual.allowance).toBe(12);
+    // Owner-set policy: a single paid-leave bucket (1/month accrual, 12/year, carry-forward capped at 3).
+    expect(body.balances.length).toBe(1);
+    const paid = body.balances[0];
+    expect(paid.code).toBe('PAID');
+    expect(body.policy).toMatchObject({ perMonth: 1, maxPerYear: 12, carryForwardCap: 3 });
+    expect(paid.carryForward).toBeGreaterThanOrEqual(0);
+    expect(paid.carryForward).toBeLessThanOrEqual(3);
+    expect(paid.accruedThisYear).toBeLessThanOrEqual(12);
+    expect(paid.allowance).toBe(paid.accruedThisYear + paid.carryForward);
     await prisma.leaveBalance.deleteMany({ where:{ employeeId: emp.id } });
+    await prisma.employee.delete({ where:{ id: emp.id } });
+  });
+
+  it('refuses any leave type other than PAID and leaves above the paid balance (DB-backed)', async () => { if (!dbAvailable) return;
+    const emp = await prisma.employee.create({ data:{ firstName:'Policy', lastName:'Test', status:'ACTIVE' } });
+    sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
+    const { POST } = await import('../app/api/hrms/leaves/route');
+    const post = (body: any) => POST(new Request('http://localhost/api/hrms/leaves', { method:'POST', body: JSON.stringify(body) }) as any);
+    const casual = await post({ employeeId: emp.id, type: 'CASUAL', startDate: '2026-12-22', endDate: '2026-12-22' });
+    expect(casual.status).toBe(400);
+    const year = new Date().getFullYear() + 2;
+    const tooMany = await post({ employeeId: emp.id, startDate: `${year}-02-01`, endDate: `${year}-02-20` });
+    expect(tooMany.status).toBe(400);
+    const okOne = await post({ employeeId: emp.id, type: 'PAID', startDate: `${year}-01-05`, endDate: `${year}-01-05`, reason: 'test' });
+    expect(okOne.status).toBe(201);
+    const created = await okOne.json();
+    expect(created.leave.type).toBe('PAID');
+    await prisma.leaveRequest.deleteMany({ where:{ employeeId: emp.id } });
     await prisma.employee.delete({ where:{ id: emp.id } });
   });
 
@@ -491,11 +532,17 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     await prisma.user.delete({ where:{ id: empUser.id } });
   });
 
-  it('approves pending refund request via payment status PATCH (DB-backed)', async () => { if (!dbAvailable) return;
+  it('rejects a finance-desk refund approval; an MD/CEO approver approves the pending refund request (DB-backed)', async () => { if (!dbAvailable) return;
     const original = await prisma.payment.create({ data: { amount: 1000, mode: 'BANK', status: 'RECEIVED', reference: 'ORIG' } });
     const refundReq = await prisma.payment.create({ data: { amount: 200, mode: 'BANK', status: 'PENDING', reference: 'REFUND_REQ:'+original.id.slice(0,8), notes: 'test' } });
-    sessionState.user = makeUser({ id: owner.id, roles: ['Finance'], permissions: ['finance.*'] });
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
+
+    sessionState.user = makeUser({ id: owner.id, roles: ['Finance'], permissions: ['finance.*'] });
+    const denied = await PATCH(new Request('http://localhost/api/finance/payments/'+refundReq.id, { method:'PATCH', body: JSON.stringify({ status:'REFUNDED' }) }) as any, { params: { id: refundReq.id } });
+    expect(denied.status).toBe(403);
+    expect((await prisma.payment.findUnique({ where:{ id: refundReq.id } }))?.status).toBe('PENDING');
+
+    sessionState.user = makeUser({ id: owner.id, roles: ['CEO'], permissions: ['finance.*'] });
     const res = await PATCH(new Request('http://localhost/api/finance/payments/'+refundReq.id, { method:'PATCH', body: JSON.stringify({ status:'REFUNDED' }) }) as any, { params: { id: refundReq.id } });
     expect(res.status).toBe(200);
     const updated = await prisma.payment.findUnique({ where:{ id: refundReq.id } });
@@ -691,6 +738,117 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.rules.some((r:any)=>r.id==='overdue_followup_reminder')).toBe(true);
+  });
+
+  it('per-user permissions: Super Admin grants a direct permission, effective access merges it, revoke removes it (DB-backed)', async () => { if (!dbAvailable) return;
+    const stamp = Date.now();
+    const staff = await prisma.user.create({ data: { email: `permperson-${stamp}@test.local`, name: 'Perm Person', passwordHash: 'x' } });
+    const employeeRole = await prisma.role.findUniqueOrThrow({ where: { name: 'Employee' } });
+    await prisma.userRole.create({ data: { userId: staff.id, roleId: employeeRole.id } });
+    const { PATCH } = await import('../app/api/admin/users/[id]/route');
+    const { getUserWithAccess } = await import('./rbac');
+
+    const before = await getUserWithAccess(staff.id);
+    expect(before?.roles).toEqual(['Employee']);
+    expect(before?.permissions).toContain('crm.*');
+    expect(before?.permissions).not.toContain('reports.*');
+
+    // MD/CEO may hand out ordinary permissions, but never admin-level ones.
+    sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['admin.*'] });
+    for (const key of ['admin.*', '*']) {
+      const denied = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: [key] }) }) as any, { params: { id: staff.id } });
+      expect(denied.status).toBe(403);
+    }
+    expect((await getUserWithAccess(staff.id))?.permissions).not.toContain('admin.*');
+    const mdGrant = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['reports.*'] }) }) as any, { params: { id: staff.id } });
+    expect(mdGrant.status).toBe(200);
+    const after = await getUserWithAccess(staff.id);
+    expect(after?.directPermissions).toEqual(['reports.*']);
+    expect(after?.permissions).toContain('reports.*');
+    expect(after?.permissions).toContain('crm.*'); // role bundle is preserved
+    expect(after?.roles).toEqual(['Employee']);
+    expect(await prisma.userPermission.count({ where: { userId: staff.id } })).toBe(1);
+
+    // Unknown permission keys are rejected, not silently stored.
+    const bogus = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['does.not.exist'] }) }) as any, { params: { id: staff.id } });
+    expect(bogus.status).toBe(400);
+
+    // Super Admin can grant admin.* directly; revoking removes only the direct grant.
+    sessionState.user = makeUser({ id: owner.id, roles: ['Super Admin'], permissions: ['*'] });
+    const saGrant = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['admin.*'] }) }) as any, { params: { id: staff.id } });
+    expect(saGrant.status).toBe(200);
+    expect((await getUserWithAccess(staff.id))?.permissions).toContain('admin.*');
+    const revoke = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: [] }) }) as any, { params: { id: staff.id } });
+    expect(revoke.status).toBe(200);
+    const revoked = await getUserWithAccess(staff.id);
+    expect(revoked?.directPermissions).toEqual([]);
+    expect(revoked?.permissions).not.toContain('reports.*');
+    expect(revoked?.permissions).not.toContain('admin.*');
+    expect(revoked?.permissions).toContain('crm.*');
+
+    await prisma.user.delete({ where: { id: staff.id } });
+  });
+
+  it('Super Admin is strictly above MD/CEO: MD cannot edit a Super Admin account or assign the Super Admin role (DB-backed)', async () => { if (!dbAvailable) return;
+    const stamp = Date.now();
+    const saRole = await prisma.role.findUniqueOrThrow({ where: { name: 'Super Admin' } });
+    const empRole = await prisma.role.findUniqueOrThrow({ where: { name: 'Employee' } });
+    const saUser = await prisma.user.create({ data: { email: `sa-${stamp}@test.local`, name: 'SA Test', passwordHash: 'x' } });
+    await prisma.userRole.create({ data: { userId: saUser.id, roleId: saRole.id } });
+    const staff = await prisma.user.create({ data: { email: `staffx-${stamp}@test.local`, name: 'Staff X', passwordHash: 'x' } });
+    await prisma.userRole.create({ data: { userId: staff.id, roleId: empRole.id } });
+    const { PATCH } = await import('../app/api/admin/users/[id]/route');
+    const { POST } = await import('../app/api/admin/users/route');
+
+    sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['admin.*'] });
+    const editSa = await PATCH(new Request('http://localhost/api/admin/users/' + saUser.id, { method:'PATCH', body: JSON.stringify({ name: 'Renamed by MD' }) }) as any, { params: { id: saUser.id } });
+    expect(editSa.status).toBe(403);
+    expect((await prisma.user.findUnique({ where: { id: saUser.id } }))?.name).toBe('SA Test');
+    const promote = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ roles: ['Super Admin'] }) }) as any, { params: { id: staff.id } });
+    expect(promote.status).toBe(403);
+    const createSa = await POST(new Request('http://localhost/api/admin/users', { method:'POST', body: JSON.stringify({ name: 'New Owner', roles: ['Super Admin'] }) }) as any);
+    expect(createSa.status).toBe(403);
+    const resetSa = await import('../app/api/admin/users/[id]/reset-password/route');
+    const resetRes = await resetSa.POST(new Request('http://localhost/api/admin/users/' + saUser.id + '/reset-password', { method:'POST' }) as any, { params: { id: saUser.id } });
+    expect(resetRes.status).toBe(403);
+
+    // The Super Admin can do all of it.
+    sessionState.user = makeUser({ id: owner.id, roles: ['Super Admin'], permissions: ['*'] });
+    const saEdit = await PATCH(new Request('http://localhost/api/admin/users/' + saUser.id, { method:'PATCH', body: JSON.stringify({ name: 'SA Test' }) }) as any, { params: { id: saUser.id } });
+    expect(saEdit.status).toBe(200);
+
+    await prisma.user.deleteMany({ where: { id: { in: [saUser.id, staff.id] } } });
+  });
+
+  it('new users get a name-based firstname.lastname@dreams.local email when no email is typed (DB-backed)', async () => { if (!dbAvailable) return;
+    sessionState.user = makeUser({ id: owner.id, roles: ['Super Admin'], permissions: ['*'] });
+    const { POST } = await import('../app/api/admin/users/route');
+    const res = await POST(new Request('http://localhost/api/admin/users', { method:'POST', body: JSON.stringify({ name: 'Meera Nair', roles: ['Employee'] }) }) as any);
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.user.email).toBe('meera.nair@dreams.local');
+    expect(body.temporaryPassword).toBeTruthy();
+    const created = await prisma.user.findUnique({ where: { id: body.user.id }, include: { employee: true } });
+    expect(created?.employee?.email).toBe('meera.nair@dreams.local');
+    if (created?.employee) await prisma.employee.delete({ where: { id: created.employee.id } });
+    await prisma.user.delete({ where: { id: body.user.id } });
+  });
+
+  it('MD/CEO can assign a task to anyone and link it to any lead; an employee cannot assign to someone else (DB-backed)', async () => { if (!dbAvailable) return;
+    const { POST } = await import('../app/api/tasks/route');
+    const lead = await prisma.lead.findFirst({ where: { deletedAt: null }, select: { id: true } });
+
+    sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['crm.*'] });
+    const res = await POST(new Request('http://localhost/api/tasks', { method:'POST', body: JSON.stringify({ title: 'Leadership assignment', assigneeId: other.id, ...(lead ? { leadId: lead.id } : {}) }) }) as any);
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.task.assigneeId).toBe(other.id);
+    expect(body.task.createdById).toBe(owner.id);
+    await prisma.task.delete({ where: { id: body.task.id } });
+
+    sessionState.user = makeUser({ id: owner.id, roles: ['Employee'], permissions: ['crm.*'] });
+    const denied = await POST(new Request('http://localhost/api/tasks', { method:'POST', body: JSON.stringify({ title: 'Not allowed', assigneeId: other.id }) }) as any);
+    expect(denied.status).toBe(403);
   });
 
 });

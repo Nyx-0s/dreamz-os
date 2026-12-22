@@ -10,7 +10,7 @@ export const META_NON_SECRET_DEFAULTS = {
   systemUserId: '61597990946792',
   adAccountId: '799576411178640',
   subscriptionField: 'leadgen',
-  intendedCallbackUrl: 'https://os.dreamzpower.com/api/integrations/meta/leads',
+  intendedCallbackUrl: 'https://www.dreamzpower.xyz/api/integrations/meta/leads',
   businessVerificationStatus: 'IN_REVIEW' as const,
   defaultGraphVersion: 'v22.0',
 } as const;

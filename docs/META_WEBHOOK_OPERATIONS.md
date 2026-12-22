@@ -13,11 +13,12 @@
 ## Worker Scheduling
 Trigger the durable queue processor from cron or PM2 scheduler:
 ```bash
-curl -X POST https://os.dreamzpower.com/api/integrations/meta/process \
+curl -X POST https://www.dreamzpower.xyz/api/integrations/meta/process \
   -H "x-automation-secret: $AUTOMATION_CRON_SECRET" \
   -H "Content-Type: application/json" \
   -d '{"limit": 20}'
 ```
+A daily safety sweep is also registered in `vercel.json` (`GET /api/integrations/meta/process` with `Authorization: Bearer $CRON_SECRET`). For near-real-time draining on Vercel Hobby plans, trigger `POST /api/integrations/meta/process` every 1–5 minutes from an external scheduler.
 Admins can also click **Process pending jobs** in `/settings/integrations/meta`.
 
 ## Admin Monitoring & Zero-PII Analytics

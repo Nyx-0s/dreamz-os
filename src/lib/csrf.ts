@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Basic same-origin guard for cookie-authenticated mutating requests.
  * Use as defense-in-depth (not a full CSRF token system).
  */
