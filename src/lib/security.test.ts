@@ -23,12 +23,12 @@ describe('security guardrails', () => {
       if (allowPublic.has(rel)) continue;
       const s = fs.readFileSync(f, 'utf8');
       if (f.includes(path.sep + 'auth' + path.sep + '[...nextauth]' + path.sep + 'route.ts')) continue;
-      // Meta webhooks cannot log in; they are protected by X-Hub-Signature-256 verification instead.
-      if (f.includes(path.join('integrations', 'meta') + path.sep)) {
+      // Meta webhook endpoint cannot log in; it is protected by fail-closed X-Hub-Signature-256 verification.
+      if (rel === 'src/app/api/integrations/meta/leads/route.ts') {
         expect(s).toContain('verifySignature(');
         continue;
       }
-      const hasGuard = s.includes('requirePermission(') || s.includes('requireUser(') || s.includes('getSessionUser(') || s.includes('authenticateDevice(');
+      const hasGuard = s.includes('requirePermission(') || s.includes('requireUser(') || s.includes('getSessionUser(') || s.includes('authenticateDevice(') || s.includes('verifyIntelligenceApiKey(');
       if (!hasGuard) missing.push(rel);
     }
     expect(missing).toEqual([]);

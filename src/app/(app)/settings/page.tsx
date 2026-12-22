@@ -10,7 +10,7 @@ export default async function SettingsPage() {
   ]);
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap"><div><h1 className="text-2xl font-bold">Settings & Admin</h1><p className="text-sm text-slate-500">Users, roles, pipelines, lead sources, and integration configuration. (Admin UI actions are being expanded; RBAC enforced server-side.)</p></div><a className="btn-secondary" href="/settings/automations">Automation engine</a></div>
+      <div className="flex items-start justify-between gap-4 flex-wrap"><div><h1 className="text-2xl font-bold">Settings & Admin</h1><p className="text-sm text-slate-500">Users, roles, pipelines, lead sources, and integration configuration. (Admin UI actions are being expanded; RBAC enforced server-side.)</p></div><div className="flex gap-2"><a className="btn-secondary" href="/settings/integrations/meta">Meta Lead Ads</a><a className="btn-secondary" href="/settings/automations">Automation engine</a></div></div>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="card p-5"><div className="text-sm text-slate-500">Users</div><div className="text-2xl font-bold mt-2">{users.length}</div></div>
         <div className="card p-5"><div className="text-sm text-slate-500">Roles</div><div className="text-2xl font-bold mt-2">{roles.length}</div></div>

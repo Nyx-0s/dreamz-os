@@ -229,15 +229,29 @@ model Lead {
   nextFollowUpAt    DateTime?
   convertedAt       DateTime?
   externalRef       String?           @unique
+  metaLeadId        String?           @unique
+  metaPageId        String?
+  metaFormId        String?
+  metaCampaignId    String?
+  metaAdSetId       String?
+  metaAdId          String?
+  metaCreatedTime   DateTime?
+  metaRawFields     Json?
   interactions      Interaction[]
   tasks             Task[]
   cases             CaseRecord[]
+  metaReceipts      MetaLeadWebhookReceipt[]
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   deletedAt         DateTime?
 
   @@index([vertical, status])
   @@index([ownerId])
+  @@index([metaCampaignId, createdAt])
+  @@index([metaAdSetId, createdAt])
+  @@index([metaAdId, createdAt])
+  @@index([metaFormId, createdAt])
+  @@index([metaPageId, createdAt])
 }
 
 model Interaction {
@@ -1109,4 +1123,93 @@ model DocumentChecklistItem {
   verifiedAt DateTime?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
+}
+
+// ==================================================
+// Phase 3B: Meta Lead Ads Integration Pipeline
+// ==================================================
+
+enum MetaLeadEventStatus {
+  RECEIVED
+  QUEUED
+  PROCESSING
+  IMPORTED
+  DUPLICATE
+  FAILED
+  REQUIRES_REVIEW
+}
+
+model MetaLeadWebhookReceipt {
+  id                    String              @id @default(uuid())
+  dedupeKey             String              @unique
+  platformLeadId        String
+  pageId                String
+  formId                String?
+  adId                  String?
+  adsetId               String?
+  campaignId            String?
+  eventCreatedTime      DateTime?
+  signatureValid        Boolean             @default(true)
+  status                MetaLeadEventStatus @default(RECEIVED)
+  attempts              Int                 @default(0)
+  maxAttempts           Int                 @default(5)
+  nextRetryAt           DateTime?
+  deadLetteredAt        DateTime?
+  lastErrorCode         String?
+  lastErrorMessage      String?
+  redactedPayload       Json
+  graphResponseRedacted Json?
+  leadId                String?
+  lead                  Lead?               @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  jobs                  MetaLeadJob[]
+  receivedAt            DateTime            @default(now())
+  queuedAt              DateTime?
+  startedAt             DateTime?
+  processedAt           DateTime?
+  updatedAt             DateTime            @updatedAt
+
+  @@index([status, nextRetryAt])
+  @@index([platformLeadId])
+  @@index([pageId, receivedAt])
+  @@index([deadLetteredAt])
+}
+
+model MetaLeadJob {
+  id               String                 @id @default(uuid())
+  receiptId        String
+  receipt          MetaLeadWebhookReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  idempotencyKey   String                 @unique
+  status           MetaLeadEventStatus    @default(QUEUED)
+  attempts         Int                    @default(0)
+  maxAttempts      Int                    @default(5)
+  availableAt      DateTime               @default(now())
+  lockedAt         DateTime?
+  workerId         String?
+  lastErrorCode    String?
+  lastErrorMessage String?
+  finishedAt       DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@index([status, availableAt])
+  @@index([receiptId])
+}
+
+model MetaAdSpendRecord {
+  id          String   @id @default(uuid())
+  adAccountId String
+  campaignId  String   @default("")
+  adsetId     String   @default("")
+  adId        String   @default("")
+  date        DateTime
+  spendAmount Float
+  currency    String   @default("INR")
+  source      String   @default("META_API")
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([adAccountId, campaignId, adsetId, adId, date])
+  @@index([adAccountId, date])
+  @@index([campaignId, date])
 }
