@@ -1,29 +1,36 @@
 ﻿<#
 .SYNOPSIS
-  Generates cryptographically secure, independent secrets for Meta Lead Ads activation
-  and uploads them directly to Vercel & GitHub Actions WITHOUT printing any secret value.
-
-.DESCRIPTION
-  Generates 4 independent 32-byte CSPRNG secrets:
-    - META_WEBHOOK_VERIFY_TOKEN (dreamz-os Vercel production)
-    - AUTOMATION_CRON_SECRET    (dreamz-os Vercel production + GitHub Actions secret)
-    - CRON_SECRET               (dreamz-os Vercel production)
-    - DREAMZ_INTELLIGENCE_API_KEY (dreamz-os Vercel production)
-      + matching DREAMZ_OS_API_TOKEN (dreamz-intelligence Vercel production)
-
-  Prompts securely (Read-Host -AsSecureString) for the freshly rotated Meta credentials
-  if you pass -IncludeMetaCredentials so secrets never enter shell history or chat logs.
+  Generates cryptographically secure, independent secrets for Meta Lead Ads activation,
+  uploads them directly to Vercel (explicit project IDs) and GitHub Actions, checks every
+  subprocess exit code, and verifies key presence WITHOUT ever printing secret values.
 
 .EXAMPLE
-  # Prerequisites: npx vercel login  (once) and gh auth login (already active)
+  # Prerequisites:
+  #   1. npx vercel login
+  #   2. gh auth login (already active for Nyx-0s)
+  #   3. Optional -IncludeMetaCredentials for freshly rotated Meta App Secret & System User token
   .\scripts\configure-meta-secrets.ps1
   .\scripts\configure-meta-secrets.ps1 -IncludeMetaCredentials
 #>
 param(
-  [switch]$IncludeMetaCredentials
+  [switch]$IncludeMetaCredentials,
+  [switch]$SkipGitHubIfAlreadySet
 )
 
 $ErrorActionPreference = 'Stop'
+
+$TeamId    = 'team_fh81TYh1AFIFJpBnyecfA4Rl'
+$DoProjId  = 'prj_t7vBbAl1w7NBGj3NxmO4UN3KhRaq'
+$DiProjId  = 'prj_3BpDpbqODjl7cqNKUpfepNGEdPM8'
+$GhRepo    = 'Nyx-0s/dreamz-os'
+$DoDir     = 'C:\AI-Workspace\dreamz-os'
+$DiDir     = 'F:\dreamz-intelligence-phase1\dreamz-intelligence'
+
+function Assert-LastExit([string]$label) {
+  if ($LASTEXITCODE -ne 0) {
+    throw "$label failed with exit code $LASTEXITCODE"
+  }
+}
 
 function New-CsprngSecret([int]$bytes = 32) {
   $buf = New-Object byte[] $bytes
@@ -36,56 +43,132 @@ function New-CsprngSecret([int]$bytes = 32) {
   return [Convert]::ToBase64String($buf).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 }
 
-function Set-VercelSecret([string]$projectDir, [string]$key, [string]$value, [string]$env = 'production') {
+function Ensure-VercelLink([string]$projectDir, [string]$projectName, [string]$expectedProjectId) {
+  if (-not (Test-Path $projectDir)) {
+    throw "Project directory not found: $projectDir"
+  }
+  $linkFile = Join-Path $projectDir '.vercel\project.json'
+  if (Test-Path $linkFile) {
+    $meta = Get-Content $linkFile -Raw | ConvertFrom-Json
+    if ($meta.projectId -eq $expectedProjectId -and $meta.orgId -eq $TeamId) {
+      Write-Host "  [OK] Verified existing Vercel link: $projectName ($expectedProjectId)"
+      return
+    }
+    throw "Mismatched .vercel/project.json in $projectDir (found projectId=$($meta.projectId), expected $expectedProjectId)."
+  }
+
   Push-Location $projectDir
   try {
-    $value | npx vercel env add $key $env --sensitive --force | Out-Null
-    Write-Host "  [OK] Vercel ($projectDir) -> $key ($env, sensitive)"
+    Write-Host "  Linking $projectDir -> $projectName ($expectedProjectId)..."
+    npx vercel link --yes --project $projectName --scope $TeamId
+    Assert-LastExit "vercel link ($projectName)"
+  } finally {
+    Pop-Location
+  }
+
+  if (-not (Test-Path $linkFile)) {
+    throw "Vercel link did not create $linkFile"
+  }
+  $meta = Get-Content $linkFile -Raw | ConvertFrom-Json
+  if ($meta.projectId -ne $expectedProjectId) {
+    throw "Linked projectId mismatch for $projectName (got $($meta.projectId), expected $expectedProjectId)."
+  }
+  Write-Host "  [OK] Linked and verified: $projectName ($expectedProjectId)"
+}
+
+function Set-VercelSecret([string]$projectDir, [string]$projectName, [string]$key, [string]$value, [string]$env = 'production') {
+  if ([string]::IsNullOrWhiteSpace($value)) {
+    throw "Refusing to upload empty value for $key to $projectName"
+  }
+  Push-Location $projectDir
+  try {
+    $out = $value | npx vercel env add $key $env --sensitive --force 2>&1
+    if ($LASTEXITCODE -ne 0) {
+      throw "vercel env add failed for $projectName/$key ($env): exit code $LASTEXITCODE`n$($out -join "`n")"
+    }
+
+    # Verify key presence (names only — never decrypt values)
+    $lsOut = npx vercel env ls $env 2>&1
+    if ($LASTEXITCODE -ne 0) {
+      throw "vercel env ls verification failed for $projectName ($env): exit code $LASTEXITCODE"
+    }
+    if (-not (($lsOut -join "`n") -match "(?m)^\s*$([regex]::Escape($key))\b")) {
+      throw "Verification failed: $key not listed in $projectName ($env) after upload."
+    }
+
+    Write-Host "  [OK] Verified in Vercel ($projectName / $env / sensitive): $key"
   } finally {
     Pop-Location
   }
 }
 
-$doDir = 'C:\AI-Workspace\dreamz-os'
-$diDir = 'F:\dreamz-intelligence-phase1\dreamz-intelligence'
+Write-Host '1. Preflighting GitHub and Vercel CLI authentication...'
+gh auth status | Out-Null
+Assert-LastExit 'gh auth status'
 
-Write-Host 'Generating 4 independent 32-byte CSPRNG secrets (values never printed)...'
-$verifyToken = New-CsprngSecret 32
-$cronSecret = New-CsprngSecret 32
+$whoami = npx vercel whoami 2>&1
+if ($LASTEXITCODE -ne 0) {
+  throw "Vercel CLI is not authenticated. Run 'npx vercel login' first, then re-run this script.`n$($whoami -join "`n")"
+}
+Write-Host "  [OK] Vercel CLI authenticated."
+
+Write-Host '2. Verifying Vercel project links by exact project ID...'
+Ensure-VercelLink $DoDir 'dreamz-os' $DoProjId
+Ensure-VercelLink $DiDir 'dreamz-intelligence' $DiProjId
+
+Write-Host '3. Generating 4 independent 32-byte CSPRNG secrets in memory (values never printed)...'
+$verifyToken      = New-CsprngSecret 32
+$cronSecret       = New-CsprngSecret 32
 $vercelCronSecret = New-CsprngSecret 32
-$intelApiKey = New-CsprngSecret 32
+$intelApiKey      = New-CsprngSecret 32
 
-# Verify independence strictly in memory
-if ($verifyToken -eq $cronSecret -or $verifyToken -eq $intelApiKey -or $cronSecret -eq $vercelCronSecret) {
-  throw 'Generated secret collision detected (unexpected). Aborting.'
+$uniqueCount = @($verifyToken, $cronSecret, $vercelCronSecret, $intelApiKey | Select-Object -Unique).Count
+if ($uniqueCount -ne 4) {
+  throw 'Generated secret collision detected. Aborting.'
 }
 
-# Upload AUTOMATION_CRON_SECRET to GitHub Actions via stdin (never echoed)
-$cronSecret | gh secret set AUTOMATION_CRON_SECRET -R Nyx-0s/dreamz-os | Out-Null
-Write-Host '  [OK] GitHub Actions (Nyx-0s/dreamz-os) -> AUTOMATION_CRON_SECRET'
+Write-Host '4. Uploading & verifying GitHub Actions secret...'
+$existingGhSecrets = (gh secret list -R $GhRepo 2>&1)
+Assert-LastExit "gh secret list ($GhRepo)"
+$hasCronInGh = ($existingGhSecrets -join "`n") -match '(?m)^AUTOMATION_CRON_SECRET\b'
 
-# Upload app-owned secrets to Vercel
-Write-Host 'Uploading to Vercel (requires prior `npx vercel login` and project links)...'
-Set-VercelSecret $doDir 'META_WEBHOOK_VERIFY_TOKEN' $verifyToken
-Set-VercelSecret $doDir 'AUTOMATION_CRON_SECRET' $cronSecret
-Set-VercelSecret $doDir 'CRON_SECRET' $vercelCronSecret
-Set-VercelSecret $doDir 'DREAMZ_INTELLIGENCE_API_KEY' $intelApiKey
-Set-VercelSecret $diDir 'DREAMZ_OS_API_TOKEN' $intelApiKey
+if ($hasCronInGh -and $SkipGitHubIfAlreadySet) {
+  Write-Host '  [SKIP] AUTOMATION_CRON_SECRET already exists in GitHub Actions (note: ensure it matches Vercel!).'
+} else {
+  $cronSecret | gh secret set AUTOMATION_CRON_SECRET -R $GhRepo
+  Assert-LastExit "gh secret set AUTOMATION_CRON_SECRET ($GhRepo)"
+  $verifyGh = (gh secret list -R $GhRepo 2>&1)
+  Assert-LastExit "gh secret list verification ($GhRepo)"
+  if (-not (($verifyGh -join "`n") -match '(?m)^AUTOMATION_CRON_SECRET\b')) {
+    throw "Verification failed: AUTOMATION_CRON_SECRET missing from $GhRepo secrets after upload."
+  }
+  Write-Host "  [OK] Verified in GitHub Actions ($GhRepo): AUTOMATION_CRON_SECRET"
+}
+
+Write-Host '5. Uploading & verifying Vercel production secrets...'
+Set-VercelSecret $DoDir 'dreamz-os' 'META_WEBHOOK_VERIFY_TOKEN'   $verifyToken
+Set-VercelSecret $DoDir 'dreamz-os' 'AUTOMATION_CRON_SECRET'      $cronSecret
+Set-VercelSecret $DoDir 'dreamz-os' 'CRON_SECRET'                 $vercelCronSecret
+Set-VercelSecret $DoDir 'dreamz-os' 'DREAMZ_INTELLIGENCE_API_KEY' $intelApiKey
+Set-VercelSecret $DiDir 'dreamz-intelligence' 'DREAMZ_OS_API_TOKEN' $intelApiKey
 
 if ($IncludeMetaCredentials) {
-  Write-Host 'Enter FRESHLY ROTATED Meta credentials (hidden input — never printed or logged):'
+  Write-Host '6. Enter FRESHLY ROTATED Meta credentials (hidden input — never printed or logged):'
   $secAppSecret = Read-Host -Prompt 'META_APP_SECRET' -AsSecureString
-  $secSysToken = Read-Host -Prompt 'META_SYSTEM_USER_ACCESS_TOKEN' -AsSecureString
+  $secSysToken  = Read-Host -Prompt 'META_SYSTEM_USER_ACCESS_TOKEN' -AsSecureString
   $ptr1 = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secAppSecret)
   $ptr2 = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secSysToken)
   try {
     $appSecret = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr1)
-    $sysToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr2)
+    $sysToken  = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr2)
+    if ([string]::IsNullOrWhiteSpace($appSecret) -or [string]::IsNullOrWhiteSpace($sysToken)) {
+      throw 'Meta credentials cannot be empty.'
+    }
     if ($appSecret -eq $verifyToken -or $sysToken -eq $verifyToken) {
       throw 'META_WEBHOOK_VERIFY_TOKEN must differ from META_APP_SECRET and META_SYSTEM_USER_ACCESS_TOKEN.'
     }
-    Set-VercelSecret $doDir 'META_APP_SECRET' $appSecret
-    Set-VercelSecret $doDir 'META_SYSTEM_USER_ACCESS_TOKEN' $sysToken
+    Set-VercelSecret $DoDir 'dreamz-os' 'META_APP_SECRET'               $appSecret
+    Set-VercelSecret $DoDir 'dreamz-os' 'META_SYSTEM_USER_ACCESS_TOKEN' $sysToken
   } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr1)
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr2)
@@ -93,5 +176,5 @@ if ($IncludeMetaCredentials) {
 }
 
 Write-Host ''
-Write-Host 'Done! Trigger a production redeploy of both Vercel projects so new env vars take effect.'
-Write-Host 'Next: Copy META_WEBHOOK_VERIFY_TOKEN from Vercel only when registering the callback in Meta App Dashboard.'
+Write-Host 'ALL CHECKED UPLOADS SUCCEEDED AND WERE VERIFIED BY KEY NAME.'
+Write-Host 'Trigger production redeploys on both Vercel projects so new env vars become active.'
