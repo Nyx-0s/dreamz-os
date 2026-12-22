@@ -316,6 +316,7 @@ export async function processMetaLeadJob(
   } = {},
 ): Promise<{ status: 'IMPORTED' | 'DUPLICATE' | 'FAILED' | 'REQUIRES_REVIEW' | 'SKIPPED'; leadId?: string; errorCode?: string }> {
   const workerId = opts.workerId ?? 'meta-lead-worker';
+  const staleBefore = new Date(Date.now() - 5 * 60_000);
   const job = await prisma.metaLeadJob.findUnique({
     where: { id: jobId },
     include: { receipt: true },
@@ -325,17 +326,31 @@ export async function processMetaLeadJob(
     return { status: job.status, leadId: job.receipt.leadId ?? undefined };
   }
 
+  // Atomic compare-and-swap lock prevents concurrent cron workers from double-processing a job.
+  const claim = await prisma.metaLeadJob.updateMany({
+    where: {
+      id: job.id,
+      OR: [
+        { status: { in: ['QUEUED', 'FAILED'] }, finishedAt: null },
+        { status: 'PROCESSING', lockedAt: { lt: staleBefore } },
+      ],
+    },
+    data: {
+      status: 'PROCESSING',
+      attempts: { increment: 1 },
+      lockedAt: new Date(),
+      workerId,
+    },
+  });
+  if (claim.count === 0) {
+    return { status: 'SKIPPED' };
+  }
+
   const nextAttempt = job.attempts + 1;
-  await prisma.$transaction([
-    prisma.metaLeadJob.update({
-      where: { id: job.id },
-      data: { status: 'PROCESSING', attempts: nextAttempt, lockedAt: new Date(), workerId },
-    }),
-    prisma.metaLeadWebhookReceipt.update({
-      where: { id: job.receiptId },
-      data: { status: 'PROCESSING', attempts: nextAttempt, startedAt: new Date() },
-    }),
-  ]);
+  await prisma.metaLeadWebhookReceipt.update({
+    where: { id: job.receiptId },
+    data: { status: 'PROCESSING', attempts: nextAttempt, startedAt: new Date() },
+  });
 
   const platformLeadId = job.receipt.platformLeadId;
   const externalRef = `meta:${platformLeadId}`;
@@ -597,11 +612,13 @@ export async function runMetaLeadWorkerBatch(opts: {
 } = {}) {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
   const now = new Date();
+  const staleBefore = new Date(now.getTime() - 5 * 60_000);
   const dueJobs = await prisma.metaLeadJob.findMany({
     where: {
       OR: [
         { status: 'QUEUED', availableAt: { lte: now } },
         { status: 'FAILED', finishedAt: null, availableAt: { lte: now } },
+        { status: 'PROCESSING', lockedAt: { lt: staleBefore } },
       ],
     },
     orderBy: { availableAt: 'asc' },
@@ -609,13 +626,14 @@ export async function runMetaLeadWorkerBatch(opts: {
     select: { id: true },
   });
 
-  const summary = { checked: dueJobs.length, imported: 0, duplicate: 0, failed: 0, requiresReview: 0 };
+  const summary = { checked: dueJobs.length, imported: 0, duplicate: 0, failed: 0, requiresReview: 0, skipped: 0 };
   for (const job of dueJobs) {
     const res = await processMetaLeadJob(job.id, { workerId: opts.workerId, fetchLeadFn: opts.fetchLeadFn });
     if (res.status === 'IMPORTED') summary.imported += 1;
     else if (res.status === 'DUPLICATE') summary.duplicate += 1;
     else if (res.status === 'REQUIRES_REVIEW') summary.requiresReview += 1;
     else if (res.status === 'FAILED') summary.failed += 1;
+    else summary.skipped += 1;
   }
   return summary;
 }
