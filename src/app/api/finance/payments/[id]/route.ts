@@ -7,21 +7,22 @@ import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ status: z.enum(['PENDING','RECEIVED','FAILED','REFUNDED']), reference: z.string().optional(), notes: z.string().optional() });
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('finance.*');
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
-    const before = await prisma.payment.findUnique({ where: { id: params.id }, include: { allocations: true } });
+    const before = await prisma.payment.findUnique({ where: { id: id }, include: { allocations: true } });
     if (!before) return bad('Payment not found', 404);
     // Owner policy: finalized/refund status changes need MD or CEO approval (Finance Manager only requests).
     if (['REFUNDED','RECEIVED','FAILED'].includes(parsed.data.status) && parsed.data.status !== before.status) {
       if (!isFinanceApprover(user)) return bad('Only MD/CEO approvers can approve or finalize payment status changes', 403);
     }
     const payment = await prisma.$transaction(async (tx) => {
-      const pmt = await tx.payment.update({ where: { id: params.id }, data: { status: parsed.data.status, reference: parsed.data.reference ?? before.reference, notes: parsed.data.notes ?? before.notes } });
+      const pmt = await tx.payment.update({ where: { id: id }, data: { status: parsed.data.status, reference: parsed.data.reference ?? before.reference, notes: parsed.data.notes ?? before.notes } });
       // recalc charge statuses for linked allocations based on RECEIVED payments only
       if (['RECEIVED','FAILED','REFUNDED','PENDING'].includes(parsed.data.status)) {
         for (const alloc of before.allocations) {

@@ -18,7 +18,7 @@ const patchSchema = z.object({
   fileId: z.string().min(1).nullable().optional(),
 });
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
@@ -30,7 +30,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (!parsed.success) return bad('Invalid change: check the status, date (YYYY-MM-DD) and notes', 400);
     const input = parsed.data;
 
-    const item = await prisma.legalRegisterItem.findUnique({ where: { id: params.id } });
+    const { id } = await params;
+    const item = await prisma.legalRegisterItem.findUnique({ where: { id } });
     if (!item) return bad('Register entry not found', 404);
 
     const data: Record<string, unknown> = { updatedById: user.id };
@@ -83,7 +84,8 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   try {
     const user = await requirePermission('admin.*');
     assertSameOrigin(req);
-    const item = await prisma.legalRegisterItem.findUnique({ where: { id: params.id }, select: { id: true, title: true, category: true, status: true, fileId: true } });
+    const { id } = await params;
+    const item = await prisma.legalRegisterItem.findUnique({ where: { id }, select: { id: true, title: true, category: true, status: true, fileId: true } });
     if (!item) return bad('Register entry not found', 404);
     // The attached file stays in the vault; only the register entry is removed.
     await prisma.legalRegisterItem.delete({ where: { id: item.id } });

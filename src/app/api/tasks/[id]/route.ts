@@ -13,15 +13,16 @@ const schema = z.object({
   assigneeId: z.string().nullable().optional(),
 });
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('crm.*');
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
-    const before = await prisma.task.findUnique({ where: { id: params.id } });
+    const before = await prisma.task.findUnique({ where: { id: id } });
     if (!before) return bad('Task not found', 404);
     if (before.leadId) { const lead = await prisma.lead.findUnique({ where: { id: before.leadId } }); if (lead) assertRecordAccess(user, lead.ownerId); }
     if (before.caseId) { const c = await prisma.caseRecord.findUnique({ where: { id: before.caseId } }); if (c) assertRecordAccess(user, c.ownerId); }
@@ -35,7 +36,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (data.dueAt) data.dueAt = new Date(data.dueAt);
     if (data.dueAt === null) data.dueAt = null;
     if (data.status === 'DONE') data.completedAt = new Date();
-    const task = await prisma.task.update({ where: { id: params.id }, data });
+    const task = await prisma.task.update({ where: { id: id }, data });
     await auditLog({ actorId: user.id, action: 'UPDATE', entityType: 'Task', entityId: task.id, summary: `Updated task ${task.title}`, before, after: data });
     return ok({ task });
   } catch (e) { return handleApiError(e); }

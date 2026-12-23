@@ -4,10 +4,11 @@ import { bad, handleApiError } from '@/lib/api';
 import { requirePermission, isManagerRole } from '@/lib/rbac';
 import { readPrivateFileSmart } from '@/lib/storage';
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('calls.read').catch(async () => await requirePermission('calls.*'));
-    const log = await prisma.callLog.findUnique({ where: { id: params.id }, include: { employee: { select: { id: true, userId: true } } } });
+    const log = await prisma.callLog.findUnique({ where: { id: id }, include: { employee: { select: { id: true, userId: true } } } });
     if (!log) return bad('Call log not found', 404);
     if (!isManagerRole(user) && !user.roles.includes('HR Manager') && !user.roles.includes('Super Admin')) {
       const self = await prisma.employee.findFirst({ where: { userId: user.id, deletedAt: null }, select: { id: true } });

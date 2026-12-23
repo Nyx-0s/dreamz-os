@@ -10,12 +10,13 @@ import { auditLog } from '@/lib/audit';
 // Remove a file from the legal vault. A register entry that used it goes back to "needed".
 // For Drive-mirrored files this only removes the CRM copy; the file in Google Drive is untouched.
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('admin.*');
     assertSameOrigin(req);
     const file = await prisma.legalFile.findUnique({
-      where: { id: params.id },
+      where: { id: id },
       select: { id: true, title: true, fileName: true, storageKey: true, source: true, registerItem: { select: { id: true, title: true, status: true } } },
     });
     if (!file) return bad('File not found', 404);

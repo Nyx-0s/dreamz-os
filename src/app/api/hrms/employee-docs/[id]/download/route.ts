@@ -5,10 +5,11 @@ import { requireUser, canManageEmployee } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { readPrivateFile } from '@/lib/storage';
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requireUser();
-    const doc = await prisma.employeeDocument.findUnique({ where: { id: params.id } });
+    const doc = await prisma.employeeDocument.findUnique({ where: { id: id } });
     if (!doc) return bad('Document not found', 404);
     // Self, team/department (Team Leader) or HR admin only — a generic hrms.* permission alone is not enough.
     if (!(await canManageEmployee(user, doc.employeeId, { allowSelf: true }))) return bad('Forbidden', 403);

@@ -18,8 +18,9 @@ const patchSchema = z.object({
 });
 
 /** Admin: update a user's name, status, role assignments, direct permissions and department. Everything is validated on the server. */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const actor = await requireAdminRole();
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
@@ -29,7 +30,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const d = parsed.data;
 
     const target = await prisma.user.findUnique({
-      where: { id: params.id },
+      where: { id: id },
       include: {
         roles: { include: { role: true } },
         permissions: { include: { permission: true } },

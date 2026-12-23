@@ -157,7 +157,7 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
     sessionState.user = financeManager();
     prismaMock.payment.findUnique.mockResolvedValue({ id: 'p1', status: 'PENDING', allocations: [], reference: null, notes: null });
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'RECEIVED' }), { params: { id: 'p1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'RECEIVED' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(403);
     expect(prismaMock.payment.update).not.toHaveBeenCalled();
   });
@@ -166,7 +166,7 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
     sessionState.user = financeManager();
     prismaMock.payment.findUnique.mockResolvedValue({ id: 'p1', status: 'PENDING', allocations: [], reference: 'REFUND_REQ:x', notes: null });
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'REFUNDED' }), { params: { id: 'p1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'REFUNDED' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(403);
     expect(prismaMock.payment.update).not.toHaveBeenCalled();
   });
@@ -197,7 +197,7 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
   it('HR Manager cannot approve/process a payroll run even with hrms.* permission', async () => {
     sessionState.user = user({ id: 'u-hr', roles: ['HR Manager'], permissions: ['hrms.*', 'reports.*'] });
     const { PATCH } = await import('../app/api/hrms/payroll-runs/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PROCESSED' }), { params: { id: 'run1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PROCESSED' }), { params: Promise.resolve({ id: 'run1' }) });
     expect(res.status).toBe(403);
     expect(prismaMock.payrollRun.update).not.toHaveBeenCalled();
   });
@@ -205,7 +205,7 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
   it('HR Manager cannot mark a payroll run PAID', async () => {
     sessionState.user = user({ id: 'u-hr', roles: ['HR Manager'], permissions: ['hrms.*'] });
     const { PATCH } = await import('../app/api/hrms/payroll-runs/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PAID' }), { params: { id: 'run1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PAID' }), { params: Promise.resolve({ id: 'run1' }) });
     expect(res.status).toBe(403);
   });
 
@@ -223,14 +223,14 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
     const res = await POST(jsonReq('http://localhost/api/hrms/payroll-payments', 'POST', { payrollItemId: 'pi1', amount: 1000, mode: 'BANK' }));
     expect(res.status).toBe(403);
     const { PATCH } = await import('../app/api/hrms/payroll-runs/[id]/route');
-    const res2 = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PROCESSED' }), { params: { id: 'run1' } });
+    const res2 = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PROCESSED' }), { params: Promise.resolve({ id: 'run1' }) });
     expect(res2.status).toBe(403);
   });
 
   it('Finance Manager may still edit a DRAFT payroll run (non-financial-approval edit)', async () => {
     sessionState.user = user({ id: 'u-fin', roles: ['Finance'], permissions: ['finance.*', 'hrms.*'] });
     const { PATCH } = await import('../app/api/hrms/payroll-runs/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'DRAFT', notes: 'draft note' }), { params: { id: 'run1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'DRAFT', notes: 'draft note' }), { params: Promise.resolve({ id: 'run1' }) });
     expect(res.status).toBe(200);
   });
 
@@ -238,7 +238,7 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
     sessionState.user = approver(role);
     prismaMock.payment.findUnique.mockResolvedValue({ id: 'p1', status: 'PENDING', allocations: [], reference: null, notes: null });
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'RECEIVED' }), { params: { id: 'p1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'RECEIVED' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
     expect(prismaMock.payment.update).toHaveBeenCalled();
   });
@@ -247,7 +247,7 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
     sessionState.user = approver(role);
     prismaMock.payment.findUnique.mockResolvedValue({ id: 'p1', status: 'PENDING', allocations: [], reference: 'REFUND_REQ:x', notes: null });
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'REFUNDED' }), { params: { id: 'p1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/finance/payments/p1', 'PATCH', { status: 'REFUNDED' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
   });
 
@@ -261,9 +261,9 @@ describe('Finance approval: MD/CEO only (Super Admin break-glass)', () => {
   it.each(['MD', 'CEO'])('%s CAN approve/process a payroll run and mark it paid', async (role) => {
     sessionState.user = approver(role);
     const { PATCH } = await import('../app/api/hrms/payroll-runs/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PROCESSED' }), { params: { id: 'run1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PROCESSED' }), { params: Promise.resolve({ id: 'run1' }) });
     expect(res.status).toBe(200);
-    const res2 = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PAID' }), { params: { id: 'run1' } });
+    const res2 = await PATCH(jsonReq('http://localhost/api/hrms/payroll-runs/run1', 'PATCH', { status: 'PAID' }), { params: Promise.resolve({ id: 'run1' }) });
     expect(res2.status).toBe(200);
   });
 
@@ -294,8 +294,8 @@ describe('Admin user & role management APIs', () => {
     const byId = await import('../app/api/admin/users/[id]/route');
     const reset = await import('../app/api/admin/users/[id]/reset-password/route');
     expect((await users.POST(jsonReq('http://localhost/api/admin/users', 'POST', { name: 'X', email: 'x@test.local', roles: ['Employee'] }))).status).toBe(403);
-    expect((await byId.PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { roles: ['MD'] }), { params: { id: 'u2' } })).status).toBe(403);
-    expect((await reset.POST(jsonReq('http://localhost/api/admin/users/u2/reset-password', 'POST', {}), { params: { id: 'u2' } })).status).toBe(403);
+    expect((await byId.PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { roles: ['MD'] }), { params: Promise.resolve({ id: 'u2' }) })).status).toBe(403);
+    expect((await reset.POST(jsonReq('http://localhost/api/admin/users/u2/reset-password', 'POST', {}), { params: Promise.resolve({ id: 'u2' }) })).status).toBe(403);
     expect(prismaMock.user.create).not.toHaveBeenCalled();
     expect(prismaMock.user.update).not.toHaveBeenCalled();
   });
@@ -371,7 +371,7 @@ describe('Admin user & role management APIs', () => {
     sessionState.user = user({ id: 'admin1', roles: ['Super Admin'], permissions: ['*'] });
     prismaMock.user.findUnique.mockResolvedValue({ id: 'admin1', email: 'owner@test.local', name: 'Owner', status: 'ACTIVE', deletedAt: null, roles: [{ role: { id: 'r-sa', name: 'Super Admin' } }], employee: null });
     const { PATCH } = await import('../app/api/admin/users/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/admin/users/admin1', 'PATCH', { status: 'INACTIVE' }), { params: { id: 'admin1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/admin/users/admin1', 'PATCH', { status: 'INACTIVE' }), { params: Promise.resolve({ id: 'admin1' }) });
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/cannot deactivate your own account/i);
     expect(prismaMock.user.update).not.toHaveBeenCalled();
@@ -381,7 +381,7 @@ describe('Admin user & role management APIs', () => {
     sessionState.user = user({ id: 'admin1', roles: ['Super Admin'], permissions: ['*'] });
     prismaMock.user.findUnique.mockResolvedValue({ id: 'admin1', email: 'owner@test.local', name: 'Owner', status: 'ACTIVE', deletedAt: null, roles: [{ role: { id: 'r-sa', name: 'Super Admin' } }], employee: null });
     const { PATCH } = await import('../app/api/admin/users/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/admin/users/admin1', 'PATCH', { roles: ['Employee'] }), { params: { id: 'admin1' } });
+    const res = await PATCH(jsonReq('http://localhost/api/admin/users/admin1', 'PATCH', { roles: ['Employee'] }), { params: Promise.resolve({ id: 'admin1' }) });
     expect(res.status).toBe(400);
     expect(prismaMock.user.update).not.toHaveBeenCalled();
   });
@@ -391,7 +391,7 @@ describe('Admin user & role management APIs', () => {
     prismaMock.user.findUnique.mockResolvedValue({ id: 'u2', email: 'u2@test.local', name: 'U2', status: 'ACTIVE', deletedAt: null, roles: [], employee: null });
     prismaMock.role.findMany.mockResolvedValue([]);
     const { PATCH } = await import('../app/api/admin/users/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { roles: ['Imaginary Admin'] }), { params: { id: 'u2' } });
+    const res = await PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { roles: ['Imaginary Admin'] }), { params: Promise.resolve({ id: 'u2' }) });
     expect(res.status).toBe(400);
     expect(prismaMock.userRole.deleteMany).not.toHaveBeenCalled();
   });
@@ -400,7 +400,7 @@ describe('Admin user & role management APIs', () => {
     sessionState.user = approver('CEO');
     prismaMock.user.findUnique.mockResolvedValue({ id: 'u2', email: 'u2@test.local', name: 'U2', status: 'ACTIVE', deletedAt: null, roles: [], employee: null });
     const { PATCH } = await import('../app/api/admin/users/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { department: 'Made Up' }), { params: { id: 'u2' } });
+    const res = await PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { department: 'Made Up' }), { params: Promise.resolve({ id: 'u2' }) });
     expect(res.status).toBe(400);
   });
 
@@ -410,7 +410,7 @@ describe('Admin user & role management APIs', () => {
     prismaMock.role.findMany.mockResolvedValue([{ id: 'r-tl', name: 'Team Leader' }]);
     prismaMock.user.update.mockResolvedValue({ id: 'u2', name: 'U2', email: 'u2@test.local', status: 'ACTIVE', roles: [{ role: { name: 'Team Leader' } }], permissions: [] });
     const { PATCH } = await import('../app/api/admin/users/[id]/route');
-    const res = await PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { roles: ['Team Leader'], department: 'Sales & Counselling' }), { params: { id: 'u2' } });
+    const res = await PATCH(jsonReq('http://localhost/api/admin/users/u2', 'PATCH', { roles: ['Team Leader'], department: 'Sales & Counselling' }), { params: Promise.resolve({ id: 'u2' }) });
     expect(res.status).toBe(200);
     expect(prismaMock.userRole.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u2' } });
     expect(prismaMock.userRole.create).toHaveBeenCalledWith({ data: { userId: 'u2', roleId: 'r-tl' } });
@@ -424,7 +424,7 @@ describe('Admin user & role management APIs', () => {
     sessionState.user = approver('Super Admin');
     prismaMock.user.findUnique.mockResolvedValue({ id: 'u2', email: 'u2@test.local', deletedAt: null });
     const { POST } = await import('../app/api/admin/users/[id]/reset-password/route');
-    const res = await POST(jsonReq('http://localhost/api/admin/users/u2/reset-password', 'POST', {}), { params: { id: 'u2' } });
+    const res = await POST(jsonReq('http://localhost/api/admin/users/u2/reset-password', 'POST', {}), { params: Promise.resolve({ id: 'u2' }) });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(passwordPolicyError(body.temporaryPassword)).toBeNull();
@@ -440,7 +440,7 @@ describe('Admin user & role management APIs', () => {
     sessionState.user = approver('Super Admin');
     prismaMock.user.findUnique.mockResolvedValue(null);
     const { POST } = await import('../app/api/admin/users/[id]/reset-password/route');
-    const res = await POST(jsonReq('http://localhost/api/admin/users/ghost/reset-password', 'POST', {}), { params: { id: 'ghost' } });
+    const res = await POST(jsonReq('http://localhost/api/admin/users/ghost/reset-password', 'POST', {}), { params: Promise.resolve({ id: 'ghost' }) });
     expect(res.status).toBe(404);
   });
 });

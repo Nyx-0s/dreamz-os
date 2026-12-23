@@ -90,7 +90,7 @@ describe('Call tracking integration (real DB)', () => {
     sessionState.user = makeUser({ id: user.id, roles: ['HR Manager'], permissions: ['calls.read'] });
     const log = await prisma.callLog.findFirst({ where: { deviceId: device.id, externalId:'ext-1' } });
     const { GET } = await import('../app/api/calls/[id]/recording/route');
-    const res = await GET(new Request('http://localhost/api/calls/'+log!.id+'/recording') as any, { params: { id: log!.id } });
+    const res = await GET(new Request('http://localhost/api/calls/'+log!.id+'/recording') as any, { params: Promise.resolve({ id: log!.id }) });
     expect(res.status).toBe(404);
   });
 });
