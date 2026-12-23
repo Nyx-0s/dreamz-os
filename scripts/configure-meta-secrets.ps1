@@ -116,14 +116,17 @@ Write-Host '2. Verifying Vercel project links by exact project ID...'
 Ensure-VercelLink $DoDir 'dreamz-os' $DoProjId
 Ensure-VercelLink $DiDir 'dreamz-intelligence' $DiProjId
 
-Write-Host '3. Generating 4 independent 32-byte CSPRNG secrets in memory (values never printed)...'
+Write-Host '3. Generating 7 independent 32-byte CSPRNG secrets in memory (values never printed)...'
 $verifyToken      = New-CsprngSecret 32
 $cronSecret       = New-CsprngSecret 32
 $vercelCronSecret = New-CsprngSecret 32
 $intelApiKey      = New-CsprngSecret 32
+$diAuthSecret     = New-CsprngSecret 32
+$diEncryptionKey  = New-CsprngSecret 32
+$diInternalJobKey = New-CsprngSecret 32
 
-$uniqueCount = @($verifyToken, $cronSecret, $vercelCronSecret, $intelApiKey | Select-Object -Unique).Count
-if ($uniqueCount -ne 4) {
+$uniqueCount = @($verifyToken, $cronSecret, $vercelCronSecret, $intelApiKey, $diAuthSecret, $diEncryptionKey, $diInternalJobKey | Select-Object -Unique).Count
+if ($uniqueCount -ne 7) {
   throw 'Generated secret collision detected. Aborting.'
 }
 
@@ -150,7 +153,10 @@ Set-VercelSecret $DoDir 'dreamz-os' 'META_WEBHOOK_VERIFY_TOKEN'   $verifyToken
 Set-VercelSecret $DoDir 'dreamz-os' 'AUTOMATION_CRON_SECRET'      $cronSecret
 Set-VercelSecret $DoDir 'dreamz-os' 'CRON_SECRET'                 $vercelCronSecret
 Set-VercelSecret $DoDir 'dreamz-os' 'DREAMZ_INTELLIGENCE_API_KEY' $intelApiKey
-Set-VercelSecret $DiDir 'dreamz-intelligence' 'DREAMZ_OS_API_TOKEN' $intelApiKey
+Set-VercelSecret $DiDir 'dreamz-intelligence' 'DREAMZ_OS_API_TOKEN'        $intelApiKey
+Set-VercelSecret $DiDir 'dreamz-intelligence' 'AUTH_SECRET'                $diAuthSecret
+Set-VercelSecret $DiDir 'dreamz-intelligence' 'CREDENTIALS_ENCRYPTION_KEY' $diEncryptionKey
+Set-VercelSecret $DiDir 'dreamz-intelligence' 'INTERNAL_JOB_SECRET'        $diInternalJobKey
 
 if ($IncludeMetaCredentials) {
   Write-Host '6. Enter FRESHLY ROTATED Meta credentials (hidden input — never printed or logged):'
