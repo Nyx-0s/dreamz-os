@@ -82,15 +82,29 @@ function Set-VercelSecret([string]$projectDir, [string]$projectName, [string]$ke
   }
   Push-Location $projectDir
   try {
-    $out = $value | npx vercel env add $key $env --sensitive --force 2>&1
-    if ($LASTEXITCODE -ne 0) {
-      throw "vercel env add failed for $projectName/$key ($env): exit code $LASTEXITCODE`n$($out -join "`n")"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+      $out = $value | npx vercel env add $key --environment $env --sensitive --force 2>&1
+      $addExit = $LASTEXITCODE
+    } finally {
+      $ErrorActionPreference = $prevEap
+    }
+    if ($addExit -ne 0) {
+      throw "vercel env add failed for $projectName/$key ($env): exit code $addExit`n$($out -join "`n")"
     }
 
     # Verify key presence (names only — never decrypt values)
-    $lsOut = npx vercel env ls $env 2>&1
-    if ($LASTEXITCODE -ne 0) {
-      throw "vercel env ls verification failed for $projectName ($env): exit code $LASTEXITCODE"
+    $prevEap2 = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+      $lsOut = npx vercel env ls $env 2>&1
+      $lsExit = $LASTEXITCODE
+    } finally {
+      $ErrorActionPreference = $prevEap2
+    }
+    if ($lsExit -ne 0) {
+      throw "vercel env ls verification failed for $projectName ($env): exit code $lsExit"
     }
     if (-not (($lsOut -join "`n") -match "(?m)^\s*$([regex]::Escape($key))\b")) {
       throw "Verification failed: $key not listed in $projectName ($env) after upload."
