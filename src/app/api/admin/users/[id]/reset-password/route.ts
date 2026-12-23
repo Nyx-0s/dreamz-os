@@ -8,8 +8,9 @@ import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { generateTemporaryPassword } from '@/lib/password';
 
 /** Admin: issue a fresh temporary password (returned once) and force rotation on next sign-in. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const actor = await requireAdminRole();
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!rl.ok) return bad('Too many requests', 429);
 
     const target = await prisma.user.findUnique({
-      where: { id: params.id },
+      where: { id: id },
       select: { id: true, email: true, deletedAt: true, roles: { include: { role: { select: { name: true } } } } },
     });
     if (!target || target.deletedAt) return bad('User not found', 404);

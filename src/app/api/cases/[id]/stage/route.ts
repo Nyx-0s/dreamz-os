@@ -7,15 +7,16 @@ import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ toStageId: z.string().min(1), reason: z.string().optional() });
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('crm.*');
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
-    const record = await prisma.caseRecord.findUnique({ where: { id: params.id }, include: { pipeline: { include: { stages: true } } } });
+    const record = await prisma.caseRecord.findUnique({ where: { id: id }, include: { pipeline: { include: { stages: true } } } });
     if (!record || record.deletedAt) return bad('Case not found', 404);
     assertRecordAccess(user, record.ownerId);
     const toStage = record.pipeline.stages.find(s => s.id === parsed.data.toStageId);

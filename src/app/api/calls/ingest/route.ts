@@ -16,7 +16,7 @@ const schema = z.object({
   durationSeconds: z.number().int().min(0).max(86400).default(0),
   status: z.enum(['LOGGED','CONNECTED','MISSED','REJECTED','FAILED']).default('LOGGED'),
   notes: z.string().max(2000).optional().nullable(),
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export async function POST(req: NextRequest) {

@@ -10,14 +10,15 @@ const schema = z.object({
   title: z.string().optional(),
 });
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('crm.*');
     const body = await req.json().catch(() => ({}));
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
 
-    const lead = await prisma.lead.findUnique({ where: { id: params.id }, include: { person: true } });
+    const lead = await prisma.lead.findUnique({ where: { id: id }, include: { person: true } });
     if (!lead || lead.deletedAt) return bad('Lead not found', 404);
     assertRecordAccess(user, lead.ownerId);
 

@@ -8,8 +8,9 @@ import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 const schema = z.object({ amount: z.coerce.number().positive(), reason: z.string().optional(), mode: z.enum(['CASH','BANK','ONLINE','CHEQUE','OTHER']).optional() });
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('finance.*');
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!rl.ok) return bad('Too many requests', 429);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
-    const original = await prisma.payment.findUnique({ where: { id: params.id } });
+    const original = await prisma.payment.findUnique({ where: { id: id } });
     if (!original) return bad('Payment not found', 404);
     if (original.status !== 'RECEIVED') return bad('Only RECEIVED payments can be refunded', 400);
     if (parsed.data.amount > Number(original.amount)) return bad('Refund exceeds original amount', 400);

@@ -43,35 +43,35 @@ describe('API RBAC/IDOR integration (real DB)', () => {
   it('blocks cross-owner lead detail read (IDOR)', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'] });
     const { GET } = await import('../app/api/leads/[id]/route');
-    const res = await GET(new Request(`http://localhost/api/leads/${lead.id}`) as any, { params: { id: lead.id } });
+    const res = await GET(new Request(`http://localhost/api/leads/${lead.id}`) as any, { params: Promise.resolve({ id: lead.id }) });
     expect(res.status).toBe(403);
   });
 
   it('allows owner lead detail read', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: owner.id, roles: ['Counsellor'] });
     const { GET } = await import('../app/api/leads/[id]/route');
-    const res = await GET(new Request(`http://localhost/api/leads/${lead.id}`) as any, { params: { id: lead.id } });
+    const res = await GET(new Request(`http://localhost/api/leads/${lead.id}`) as any, { params: Promise.resolve({ id: lead.id }) });
     expect(res.status).toBe(200);
   });
 
   it('allows manager cross-owner lead detail read', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Department Head'] });
     const { GET } = await import('../app/api/leads/[id]/route');
-    const res = await GET(new Request(`http://localhost/api/leads/${lead.id}`) as any, { params: { id: lead.id } });
+    const res = await GET(new Request(`http://localhost/api/leads/${lead.id}`) as any, { params: Promise.resolve({ id: lead.id }) });
     expect(res.status).toBe(200);
   });
 
   it('blocks cross-owner case detail read (IDOR)', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'] });
     const { GET } = await import('../app/api/cases/[id]/route');
-    const res = await GET(new Request(`http://localhost/api/cases/${caseRec.id}`) as any, { params: { id: caseRec.id } });
+    const res = await GET(new Request(`http://localhost/api/cases/${caseRec.id}`) as any, { params: Promise.resolve({ id: caseRec.id }) });
     expect(res.status).toBe(403);
   });
 
   it('blocks cross-owner lead PATCH', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'] });
     const { PATCH } = await import('../app/api/leads/[id]/route');
-    const res = await PATCH(new Request(`http://localhost/api/leads/${lead.id}`, { method:'PATCH', body: JSON.stringify({ notes: 'hack' }) }) as any, { params: { id: lead.id } });
+    const res = await PATCH(new Request(`http://localhost/api/leads/${lead.id}`, { method:'PATCH', body: JSON.stringify({ notes: 'hack' }) }) as any, { params: Promise.resolve({ id: lead.id }) });
     expect(res.status).toBe(403);
   });
 
@@ -85,14 +85,14 @@ describe('API RBAC/IDOR integration (real DB)', () => {
   it('blocks cross-owner case PATCH (IDOR)', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'] });
     const { PATCH } = await import('../app/api/cases/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ title: 'Hacked' }) }) as any, { params: { id: caseRec.id } });
+    const res = await PATCH(new Request('http://localhost/api/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ title: 'Hacked' }) }) as any, { params: Promise.resolve({ id: caseRec.id }) });
     expect(res.status).toBe(403);
   });
 
   it('allows manager case PATCH', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Department Head'] });
     const { PATCH } = await import('../app/api/cases/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ notes: 'manager ok' }) }) as any, { params: { id: caseRec.id } });
+    const res = await PATCH(new Request('http://localhost/api/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ notes: 'manager ok' }) }) as any, { params: Promise.resolve({ id: caseRec.id }) });
     expect(res.status).toBe(200);
   });
 
@@ -100,7 +100,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const task = await prisma.task.create({ data: { title: 'RBAC Task', caseId: caseRec.id, createdById: owner.id, assigneeId: owner.id } });
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'] });
     const { PATCH } = await import('../app/api/tasks/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/tasks/'+task.id, { method:'PATCH', body: JSON.stringify({ status: 'DONE' }) }) as any, { params: { id: task.id } });
+    const res = await PATCH(new Request('http://localhost/api/tasks/'+task.id, { method:'PATCH', body: JSON.stringify({ status: 'DONE' }) }) as any, { params: Promise.resolve({ id: task.id }) });
     expect(res.status).toBe(403);
     await prisma.task.delete({ where: { id: task.id } });
   });
@@ -133,7 +133,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const doc = await prisma.document.create({ data: { title: 'RBAC Doc', fileName: 'secret.txt', mimeType: 'text/plain', sizeBytes: 6, storageKey: saved.storageKey, sensitivity: 'NORMAL', uploadedById: owner.id, links: { create: [{ caseId: caseRec.id, entityType: 'CaseRecord', entityId: caseRec.id }] } } });
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['documents.*'] });
     const { GET } = await import('../app/api/documents/[id]/download/route');
-    const res = await GET(new Request('http://localhost/api/documents/'+doc.id+'/download') as any, { params: { id: doc.id } });
+    const res = await GET(new Request('http://localhost/api/documents/'+doc.id+'/download') as any, { params: Promise.resolve({ id: doc.id }) });
     expect(res.status).toBe(403);
     await prisma.documentLink.deleteMany({ where: { documentId: doc.id } });
     await prisma.documentAccessLog.deleteMany({ where: { documentId: doc.id } });
@@ -147,7 +147,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const doc = await prisma.document.create({ data: { title: 'RBAC Doc2', fileName: 'secret2.txt', mimeType: 'text/plain', sizeBytes: 7, storageKey: saved.storageKey, sensitivity: 'NORMAL', uploadedById: owner.id, links: { create: [{ caseId: caseRec.id, entityType: 'CaseRecord', entityId: caseRec.id }] } } });
     sessionState.user = makeUser({ id: owner.id, roles: ['Counsellor'], permissions: ['documents.*'] });
     const { GET } = await import('../app/api/documents/[id]/download/route');
-    const res = await GET(new Request('http://localhost/api/documents/'+doc.id+'/download') as any, { params: { id: doc.id } });
+    const res = await GET(new Request('http://localhost/api/documents/'+doc.id+'/download') as any, { params: Promise.resolve({ id: doc.id }) });
     expect(res.status).toBe(200);
     await prisma.documentLink.deleteMany({ where: { documentId: doc.id } });
     await prisma.documentAccessLog.deleteMany({ where: { documentId: doc.id } });
@@ -184,14 +184,14 @@ describe('API RBAC/IDOR integration (real DB)', () => {
   it('blocks cross-owner immigration case PATCH (IDOR)', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['immigration.*','crm.*'] });
     const { PATCH } = await import('../app/api/immigration/cases/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/immigration/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ preferredCountry:'Canada' }) }) as any, { params: { id: caseRec.id } });
+    const res = await PATCH(new Request('http://localhost/api/immigration/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ preferredCountry:'Canada' }) }) as any, { params: Promise.resolve({ id: caseRec.id }) });
     expect(res.status).toBe(403);
   });
 
   it('allows owner immigration case PATCH', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: owner.id, roles: ['Counsellor'], permissions: ['immigration.*','crm.*'] });
     const { PATCH } = await import('../app/api/immigration/cases/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/immigration/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ preferredCountry:'Canada' }) }) as any, { params: { id: caseRec.id } });
+    const res = await PATCH(new Request('http://localhost/api/immigration/cases/'+caseRec.id, { method:'PATCH', body: JSON.stringify({ preferredCountry:'Canada' }) }) as any, { params: Promise.resolve({ id: caseRec.id }) });
     expect(res.status).toBe(200);
   });
 
@@ -219,7 +219,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const payment = await prisma.payment.create({ data: { amount: 1000, mode: 'CASH', status: 'RECEIVED', reference: 'RBAC-REF' } });
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['crm.*'] });
     const { POST } = await import('../app/api/finance/payments/[id]/refund/route');
-    const res = await POST(new Request('http://localhost/api/finance/payments/'+payment.id+'/refund', { method:'POST', body: JSON.stringify({ amount: 100, reason: 'x' }) }) as any, { params: { id: payment.id } });
+    const res = await POST(new Request('http://localhost/api/finance/payments/'+payment.id+'/refund', { method:'POST', body: JSON.stringify({ amount: 100, reason: 'x' }) }) as any, { params: Promise.resolve({ id: payment.id }) });
     expect(res.status).toBe(403);
     await prisma.payment.delete({ where: { id: payment.id } });
   });
@@ -228,7 +228,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const payment = await prisma.payment.create({ data: { amount: 500, mode: 'CASH', status: 'RECEIVED', reference: 'RBAC-RFND' } });
     sessionState.user = makeUser({ id: owner.id, roles: ['Finance'], permissions: ['finance.*'] });
     const { POST } = await import('../app/api/finance/payments/[id]/refund/route');
-    const res = await POST(new Request('http://localhost/api/finance/payments/'+payment.id+'/refund', { method:'POST', body: JSON.stringify({ amount: 100, reason: 'test' }) }) as any, { params: { id: payment.id } });
+    const res = await POST(new Request('http://localhost/api/finance/payments/'+payment.id+'/refund', { method:'POST', body: JSON.stringify({ amount: 100, reason: 'test' }) }) as any, { params: Promise.resolve({ id: payment.id }) });
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(body.refund.status).toBe('PENDING');
@@ -286,7 +286,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const eduCase = await prisma.caseRecord.create({ data: { pipelineId: eduPipeline!.id, currentStageId: eduPipeline!.stages[0].id, personId: person.id, ownerId: owner.id, vertical: 'EDUCATION', title: 'RBAC EDU', status: 'OPEN' } });
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['education.*','crm.*'] });
     const { PATCH } = await import('../app/api/education/cases/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/education/cases/'+eduCase.id, { method:'PATCH', body: JSON.stringify({ preferredCountry:'UK' }) }) as any, { params: { id: eduCase.id } });
+    const res = await PATCH(new Request('http://localhost/api/education/cases/'+eduCase.id, { method:'PATCH', body: JSON.stringify({ preferredCountry:'UK' }) }) as any, { params: Promise.resolve({ id: eduCase.id }) });
     expect(res.status).toBe(403);
     await prisma.caseRecord.delete({ where: { id: eduCase.id } });
   });
@@ -314,14 +314,14 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     // Owner policy (2026-12-17): the finance desk records/requests; only MD / CEO / Super Admin approve.
     for (const roles of [['Finance'], ['Finance Manager']]) {
       sessionState.user = makeUser({ id: owner.id, roles, permissions: ['finance.*'] });
-      const denied = await PATCH(new Request('http://localhost/api/finance/payments/'+payment.id, { method:'PATCH', body: JSON.stringify({ status:'RECEIVED' }) }) as any, { params: { id: payment.id } });
+      const denied = await PATCH(new Request('http://localhost/api/finance/payments/'+payment.id, { method:'PATCH', body: JSON.stringify({ status:'RECEIVED' }) }) as any, { params: Promise.resolve({ id: payment.id }) });
       expect(denied.status).toBe(403);
     }
     expect((await prisma.payment.findUnique({ where:{ id: payment.id } }))?.status).toBe('PENDING');
     expect((await prisma.charge.findUnique({ where:{ id: charge.id } }))?.status).toBe('PENDING');
 
     sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['finance.*'] });
-    const res = await PATCH(new Request('http://localhost/api/finance/payments/'+payment.id, { method:'PATCH', body: JSON.stringify({ status:'RECEIVED' }) }) as any, { params: { id: payment.id } });
+    const res = await PATCH(new Request('http://localhost/api/finance/payments/'+payment.id, { method:'PATCH', body: JSON.stringify({ status:'RECEIVED' }) }) as any, { params: Promise.resolve({ id: payment.id }) });
     expect(res.status).toBe(200);
     const chargeAfter = await prisma.charge.findUnique({ where:{ id: charge.id } });
     expect(chargeAfter?.status).toBe('PAID');
@@ -333,7 +333,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
   it('blocks cross-owner lead convert (IDOR)', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['crm.*'] });
     const { POST } = await import('../app/api/leads/[id]/convert/route');
-    const res = await POST(new Request('http://localhost/api/leads/'+lead.id+'/convert', { method:'POST', body: JSON.stringify({}) }) as any, { params: { id: lead.id } });
+    const res = await POST(new Request('http://localhost/api/leads/'+lead.id+'/convert', { method:'POST', body: JSON.stringify({}) }) as any, { params: Promise.resolve({ id: lead.id }) });
     expect(res.status).toBe(403);
   });
 
@@ -342,7 +342,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const lead2 = await prisma.lead.create({ data: { personId: person2.id, ownerId: owner.id, vertical: 'IMMIGRATION', status: 'QUALIFIED' } });
     sessionState.user = makeUser({ id: owner.id, roles: ['Counsellor'], permissions: ['crm.*'] });
     const { POST } = await import('../app/api/leads/[id]/convert/route');
-    const res = await POST(new Request('http://localhost/api/leads/'+lead2.id+'/convert', { method:'POST', body: JSON.stringify({}) }) as any, { params: { id: lead2.id } });
+    const res = await POST(new Request('http://localhost/api/leads/'+lead2.id+'/convert', { method:'POST', body: JSON.stringify({}) }) as any, { params: Promise.resolve({ id: lead2.id }) });
     expect([200,201]).toContain(res.status);
     const body = await res.json();
     expect(body.case).toBeTruthy();
@@ -368,7 +368,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const doc = await prisma.document.create({ data: { title: 'Sensitive RBAC', fileName: 'sens.txt', mimeType: 'text/plain', sizeBytes: 9, storageKey: saved.storageKey, sensitivity: 'SENSITIVE', uploadedById: owner.id } });
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['documents.*'] });
     const { GET } = await import('../app/api/documents/[id]/download/route');
-    const res = await GET(new Request('http://localhost/api/documents/'+doc.id+'/download') as any, { params: { id: doc.id } });
+    const res = await GET(new Request('http://localhost/api/documents/'+doc.id+'/download') as any, { params: Promise.resolve({ id: doc.id }) });
     expect(res.status).toBe(403);
     await prisma.documentAccessLog.deleteMany({ where: { documentId: doc.id } });
     await prisma.document.delete({ where: { id: doc.id } });
@@ -426,12 +426,12 @@ describe('API RBAC/IDOR integration (real DB)', () => {
 
     // Owner policy (2026-12-17): payroll approval (PROCESSED/PAID) is reserved for MD / CEO / Super Admin.
     sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
-    const denied = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: { id: run.id } });
+    const denied = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: Promise.resolve({ id: run.id }) });
     expect(denied.status).toBe(403);
     expect((await prisma.payrollRun.findUnique({ where:{ id: run.id } }))?.status).toBe('DRAFT');
 
     sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['hrms.*'] });
-    const res = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: { id: run.id } });
+    const res = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: Promise.resolve({ id: run.id }) });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.run.status).toBe('PROCESSED');
@@ -444,7 +444,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const run = await prisma.payrollRun.create({ data:{ periodStart:new Date('2026-09-01'), periodEnd:new Date('2026-09-30'), status:'DRAFT' } });
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['crm.*'] });
     const { PATCH } = await import('../app/api/hrms/payroll-runs/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: { id: run.id } });
+    const res = await PATCH(new Request('http://localhost/api/hrms/payroll-runs/'+run.id, { method:'PATCH', body: JSON.stringify({ status:'PROCESSED' }) }) as any, { params: Promise.resolve({ id: run.id }) });
     expect(res.status).toBe(403);
     await prisma.payrollRun.delete({ where:{ id: run.id } });
   });
@@ -454,7 +454,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const att = await prisma.attendanceRecord.create({ data:{ employeeId: emp.id, date:new Date('2026-10-05'), status:'ABSENT' } });
     sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
     const { PATCH } = await import('../app/api/hrms/attendance/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/hrms/attendance/'+att.id, { method:'PATCH', body: JSON.stringify({ status:'PRESENT', remarks:'corrected' }) }) as any, { params: { id: att.id } });
+    const res = await PATCH(new Request('http://localhost/api/hrms/attendance/'+att.id, { method:'PATCH', body: JSON.stringify({ status:'PRESENT', remarks:'corrected' }) }) as any, { params: Promise.resolve({ id: att.id }) });
     expect(res.status).toBe(200);
     const after = await prisma.attendanceRecord.findUnique({ where:{ id: att.id } });
     expect(after?.status).toBe('PRESENT');
@@ -507,7 +507,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     // other user is counsellor with hrms permission but no manager role and no employee record in same dept
     sessionState.user = makeUser({ id: other.id, roles: ['Counsellor'], permissions: ['hrms.*'] });
     const { PATCH } = await import('../app/api/hrms/leaves/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/hrms/leaves/'+leave.id, { method:'PATCH', body: JSON.stringify({ status:'APPROVED' }) }) as any, { params: { id: leave.id } });
+    const res = await PATCH(new Request('http://localhost/api/hrms/leaves/'+leave.id, { method:'PATCH', body: JSON.stringify({ status:'APPROVED' }) }) as any, { params: Promise.resolve({ id: leave.id }) });
     expect(res.status).toBe(403);
     await prisma.leaveRequest.delete({ where:{ id: leave.id } });
     await prisma.employee.delete({ where:{ id: emp.id } });
@@ -519,7 +519,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const leave = await prisma.leaveRequest.create({ data:{ employeeId: emp.id, type:'SICK', startDate:new Date('2026-12-10'), endDate:new Date('2026-12-10'), reason:'test' } });
     sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
     const { PATCH } = await import('../app/api/hrms/leaves/[id]/route');
-    const res = await PATCH(new Request('http://localhost/api/hrms/leaves/'+leave.id, { method:'PATCH', body: JSON.stringify({ status:'APPROVED', decisionNote:'ok' }) }) as any, { params: { id: leave.id } });
+    const res = await PATCH(new Request('http://localhost/api/hrms/leaves/'+leave.id, { method:'PATCH', body: JSON.stringify({ status:'APPROVED', decisionNote:'ok' }) }) as any, { params: Promise.resolve({ id: leave.id }) });
     expect(res.status).toBe(200);
     const updated = await prisma.leaveRequest.findUnique({ where:{ id: leave.id } });
     expect(updated?.status).toBe('APPROVED');
@@ -538,12 +538,12 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
 
     sessionState.user = makeUser({ id: owner.id, roles: ['Finance'], permissions: ['finance.*'] });
-    const denied = await PATCH(new Request('http://localhost/api/finance/payments/'+refundReq.id, { method:'PATCH', body: JSON.stringify({ status:'REFUNDED' }) }) as any, { params: { id: refundReq.id } });
+    const denied = await PATCH(new Request('http://localhost/api/finance/payments/'+refundReq.id, { method:'PATCH', body: JSON.stringify({ status:'REFUNDED' }) }) as any, { params: Promise.resolve({ id: refundReq.id }) });
     expect(denied.status).toBe(403);
     expect((await prisma.payment.findUnique({ where:{ id: refundReq.id } }))?.status).toBe('PENDING');
 
     sessionState.user = makeUser({ id: owner.id, roles: ['CEO'], permissions: ['finance.*'] });
-    const res = await PATCH(new Request('http://localhost/api/finance/payments/'+refundReq.id, { method:'PATCH', body: JSON.stringify({ status:'REFUNDED' }) }) as any, { params: { id: refundReq.id } });
+    const res = await PATCH(new Request('http://localhost/api/finance/payments/'+refundReq.id, { method:'PATCH', body: JSON.stringify({ status:'REFUNDED' }) }) as any, { params: Promise.resolve({ id: refundReq.id }) });
     expect(res.status).toBe(200);
     const updated = await prisma.payment.findUnique({ where:{ id: refundReq.id } });
     expect(updated?.status).toBe('REFUNDED');
@@ -571,7 +571,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const payment = await prisma.payment.create({ data: { amount: 300, mode: 'CASH', status: 'RECEIVED', reference: 'RCPT-DL' } });
     sessionState.user = makeUser({ id: owner.id, roles: ['Finance'], permissions: ['finance.*'] });
     const { GET } = await import('../app/api/finance/payments/[id]/receipt/route');
-    const res = await GET(new Request('http://localhost/api/finance/payments/'+payment.id+'/receipt?download=1') as any, { params: { id: payment.id } });
+    const res = await GET(new Request('http://localhost/api/finance/payments/'+payment.id+'/receipt?download=1') as any, { params: Promise.resolve({ id: payment.id }) });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
     const text = await res.text();
@@ -587,7 +587,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const item = await prisma.payrollItem.create({ data:{ payrollRunId: run.id, employeeId: emp.id, grossAmount:1000, deductions:100, netAmount:900, status:'PROCESSED' } });
     sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
     const { GET } = await import('../app/api/hrms/payslips/[id]/download/route');
-    const res = await GET(new Request('http://localhost/api/hrms/payslips/'+item.id+'/download') as any, { params: { id: item.id } });
+    const res = await GET(new Request('http://localhost/api/hrms/payslips/'+item.id+'/download') as any, { params: Promise.resolve({ id: item.id }) });
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
     const text = await res.text();
@@ -613,7 +613,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const upBody = await up.json();
     expect(upBody.document.storageKey).toBeTruthy();
     const { GET } = await import('../app/api/hrms/employee-docs/[id]/download/route');
-    const dl = await GET(new Request('http://localhost/api/hrms/employee-docs/'+upBody.document.id+'/download') as any, { params: { id: upBody.document.id } });
+    const dl = await GET(new Request('http://localhost/api/hrms/employee-docs/'+upBody.document.id+'/download') as any, { params: Promise.resolve({ id: upBody.document.id }) });
     expect(dl.status).toBe(200);
     const buf = Buffer.from(await dl.arrayBuffer());
     expect(buf.toString('utf8')).toBe('nda-content');
@@ -662,7 +662,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const policy = await prisma.policy.create({ data:{ title:'Test Policy', content:'x', version:'1' } });
     sessionState.user = makeUser({ id: other.id, roles: ['Employee'], permissions: [] });
     const { POST } = await import('../app/api/hrms/policies/[id]/ack/route');
-    const res = await POST(new Request('http://localhost/api/hrms/policies/'+policy.id+'/ack', { method:'POST', body: JSON.stringify({ employeeId: emp.id }) }) as any, { params: { id: policy.id } });
+    const res = await POST(new Request('http://localhost/api/hrms/policies/'+policy.id+'/ack', { method:'POST', body: JSON.stringify({ employeeId: emp.id }) }) as any, { params: Promise.resolve({ id: policy.id }) });
     expect(res.status).toBe(403);
     await prisma.policyAcknowledgement.deleteMany({ where:{ policyId: policy.id } });
     await prisma.policy.delete({ where:{ id: policy.id } });
@@ -703,7 +703,7 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const run = await prisma.payrollRun.create({ data:{ periodStart:new Date('2026-07-01'), periodEnd:new Date('2026-07-31'), status:'DRAFT' } });
     sessionState.user = makeUser({ id: owner.id, roles: ['HR Manager'], permissions: ['hrms.*'] });
     const { POST } = await import('../app/api/hrms/payroll-runs/[id]/items/route');
-    const res = await POST(new Request('http://localhost/api/hrms/payroll-runs/'+run.id+'/items', { method:'POST', body: JSON.stringify({ employeeId: emp.id, basicSalary: 20000, components:[{name:'Allowance',type:'EARNING',amount:2000},{name:'Advance',type:'DEDUCTION',amount:1000}] }) }) as any, { params: { id: run.id } });
+    const res = await POST(new Request('http://localhost/api/hrms/payroll-runs/'+run.id+'/items', { method:'POST', body: JSON.stringify({ employeeId: emp.id, basicSalary: 20000, components:[{name:'Allowance',type:'EARNING',amount:2000},{name:'Advance',type:'DEDUCTION',amount:1000}] }) }) as any, { params: Promise.resolve({ id: run.id }) });
     expect(res.status).toBe(201);
     const body = await res.json();
     expect(Number(body.item.grossAmount)).toBe(22000);
@@ -756,11 +756,11 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     // MD/CEO may hand out ordinary permissions, but never admin-level ones.
     sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['admin.*'] });
     for (const key of ['admin.*', '*']) {
-      const denied = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: [key] }) }) as any, { params: { id: staff.id } });
+      const denied = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: [key] }) }) as any, { params: Promise.resolve({ id: staff.id }) });
       expect(denied.status).toBe(403);
     }
     expect((await getUserWithAccess(staff.id))?.permissions).not.toContain('admin.*');
-    const mdGrant = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['reports.*'] }) }) as any, { params: { id: staff.id } });
+    const mdGrant = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['reports.*'] }) }) as any, { params: Promise.resolve({ id: staff.id }) });
     expect(mdGrant.status).toBe(200);
     const after = await getUserWithAccess(staff.id);
     expect(after?.directPermissions).toEqual(['reports.*']);
@@ -770,15 +770,15 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     expect(await prisma.userPermission.count({ where: { userId: staff.id } })).toBe(1);
 
     // Unknown permission keys are rejected, not silently stored.
-    const bogus = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['does.not.exist'] }) }) as any, { params: { id: staff.id } });
+    const bogus = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['does.not.exist'] }) }) as any, { params: Promise.resolve({ id: staff.id }) });
     expect(bogus.status).toBe(400);
 
     // Super Admin can grant admin.* directly; revoking removes only the direct grant.
     sessionState.user = makeUser({ id: owner.id, roles: ['Super Admin'], permissions: ['*'] });
-    const saGrant = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['admin.*'] }) }) as any, { params: { id: staff.id } });
+    const saGrant = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: ['admin.*'] }) }) as any, { params: Promise.resolve({ id: staff.id }) });
     expect(saGrant.status).toBe(200);
     expect((await getUserWithAccess(staff.id))?.permissions).toContain('admin.*');
-    const revoke = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: [] }) }) as any, { params: { id: staff.id } });
+    const revoke = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ permissions: [] }) }) as any, { params: Promise.resolve({ id: staff.id }) });
     expect(revoke.status).toBe(200);
     const revoked = await getUserWithAccess(staff.id);
     expect(revoked?.directPermissions).toEqual([]);
@@ -801,20 +801,20 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     const { POST } = await import('../app/api/admin/users/route');
 
     sessionState.user = makeUser({ id: owner.id, roles: ['MD'], permissions: ['admin.*'] });
-    const editSa = await PATCH(new Request('http://localhost/api/admin/users/' + saUser.id, { method:'PATCH', body: JSON.stringify({ name: 'Renamed by MD' }) }) as any, { params: { id: saUser.id } });
+    const editSa = await PATCH(new Request('http://localhost/api/admin/users/' + saUser.id, { method:'PATCH', body: JSON.stringify({ name: 'Renamed by MD' }) }) as any, { params: Promise.resolve({ id: saUser.id }) });
     expect(editSa.status).toBe(403);
     expect((await prisma.user.findUnique({ where: { id: saUser.id } }))?.name).toBe('SA Test');
-    const promote = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ roles: ['Super Admin'] }) }) as any, { params: { id: staff.id } });
+    const promote = await PATCH(new Request('http://localhost/api/admin/users/' + staff.id, { method:'PATCH', body: JSON.stringify({ roles: ['Super Admin'] }) }) as any, { params: Promise.resolve({ id: staff.id }) });
     expect(promote.status).toBe(403);
     const createSa = await POST(new Request('http://localhost/api/admin/users', { method:'POST', body: JSON.stringify({ name: 'New Owner', roles: ['Super Admin'] }) }) as any);
     expect(createSa.status).toBe(403);
     const resetSa = await import('../app/api/admin/users/[id]/reset-password/route');
-    const resetRes = await resetSa.POST(new Request('http://localhost/api/admin/users/' + saUser.id + '/reset-password', { method:'POST' }) as any, { params: { id: saUser.id } });
+    const resetRes = await resetSa.POST(new Request('http://localhost/api/admin/users/' + saUser.id + '/reset-password', { method:'POST' }) as any, { params: Promise.resolve({ id: saUser.id }) });
     expect(resetRes.status).toBe(403);
 
     // The Super Admin can do all of it.
     sessionState.user = makeUser({ id: owner.id, roles: ['Super Admin'], permissions: ['*'] });
-    const saEdit = await PATCH(new Request('http://localhost/api/admin/users/' + saUser.id, { method:'PATCH', body: JSON.stringify({ name: 'SA Test' }) }) as any, { params: { id: saUser.id } });
+    const saEdit = await PATCH(new Request('http://localhost/api/admin/users/' + saUser.id, { method:'PATCH', body: JSON.stringify({ name: 'SA Test' }) }) as any, { params: Promise.resolve({ id: saUser.id }) });
     expect(saEdit.status).toBe(200);
 
     await prisma.user.deleteMany({ where: { id: { in: [saUser.id, staff.id] } } });

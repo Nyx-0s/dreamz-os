@@ -5,10 +5,11 @@ import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { readPrivateFileSmart } from '@/lib/storage';
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('documents.*');
-    const doc = await prisma.document.findUnique({ where: { id: params.id }, include: { links: true } });
+    const doc = await prisma.document.findUnique({ where: { id: id }, include: { links: true } });
     if (!doc || doc.deletedAt) return bad('Document not found', 404);
 
     const { isManagerRole, assertRecordAccess } = await import('@/lib/rbac');

@@ -17,11 +17,12 @@ const addSchema = z.object({ addMemberIds: z.array(z.string().min(1)).min(1).max
  *  - POST → send a message. Members only (the owner's overview is read-only).
  *  - PATCH→ a member adds colleagues to a group.
  */
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const me = await requireUser();
     const conv = await prisma.conversation.findUnique({
-      where: { id: params.id },
+      where: { id: id },
       include: {
         members: { include: { user: userLite } },
         messages: { orderBy: { createdAt: 'asc' }, take: 400, include: { sender: userLite } },
@@ -46,8 +47,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   } catch (e) { return handleApiError(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const me = await requireUser();
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
@@ -56,7 +58,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const parsed = sendSchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return bad('Write a message (1–4000 characters)', 400, parsed.error.flatten());
 
-    const conv = await prisma.conversation.findUnique({ where: { id: params.id }, include: { members: { select: { userId: true } } } });
+    const conv = await prisma.conversation.findUnique({ where: { id: id }, include: { members: { select: { userId: true } } } });
     if (!conv) return bad('Conversation not found', 404);
     if (!conv.members.some((m) => m.userId === me.id)) return bad('You are not a member of this conversation', 403);
 
@@ -81,14 +83,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   } catch (e) { return handleApiError(e); }
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const me = await requireUser();
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
     const parsed = addSchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return bad('Pick at least one colleague to add', 400, parsed.error.flatten());
-    const conv = await prisma.conversation.findUnique({ where: { id: params.id }, include: { members: { select: { userId: true } } } });
+    const conv = await prisma.conversation.findUnique({ where: { id: id }, include: { members: { select: { userId: true } } } });
     if (!conv) return bad('Conversation not found', 404);
     if (!conv.members.some((m) => m.userId === me.id)) return bad('Only members can add people to this chat', 403);
     if (conv.type !== 'GROUP') return bad('People can only be added to group chats', 400);

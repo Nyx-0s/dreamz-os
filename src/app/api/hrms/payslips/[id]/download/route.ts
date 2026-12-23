@@ -4,10 +4,11 @@ import { bad, handleApiError } from '@/lib/api';
 import { requireUser, canManageEmployee } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requireUser();
-    const item = await prisma.payrollItem.findUnique({ where: { id: params.id }, include: { employee: true, payrollRun: true, payments: true } });
+    const item = await prisma.payrollItem.findUnique({ where: { id: id }, include: { employee: true, payrollRun: true, payments: true } });
     if (!item) return bad('Payslip not found', 404);
     // Self, team/department (Team Leader) or HR admin only — a generic hrms.* permission alone is not enough.
     if (!(await canManageEmployee(user, item.employeeId, { allowSelf: true }))) return bad('Forbidden', 403);

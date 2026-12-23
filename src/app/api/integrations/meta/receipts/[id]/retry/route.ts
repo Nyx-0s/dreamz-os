@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(
   req: NextRequest,
-  context: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ) {
   try {
     assertSameOrigin(req);
@@ -17,7 +17,8 @@ export async function POST(
       return bad('Forbidden', 403);
     }
 
-    const result = await retryMetaReceipt(context.params.id, user.id);
+    const { id } = await context.params;
+    const result = await retryMetaReceipt(id, user.id);
     return ok(result);
   } catch (e) {
     if (e instanceof Error && e.message === 'NOT_FOUND') {

@@ -7,25 +7,27 @@ import { auditLog } from '@/lib/audit';
 
 const schema = z.object({ preferredCountry: z.string().optional().nullable(), preferredCourse: z.string().optional().nullable(), intake: z.string().optional().nullable(), counselingNotes: z.string().optional().nullable(), enrollmentStatus: z.string().optional().nullable() });
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     await requirePermission('education.*');
-    const rec = await prisma.caseRecord.findUnique({ where: { id: params.id }, include: { education: { include: { preferences: true, applications: { include: { offerLetters: true }, orderBy: { createdAt: 'desc' } } } }, person: true, checklistItems: { orderBy: { createdAt: 'asc' } }, milestones: { orderBy: { dueDate: 'asc' } }, appointments: { orderBy: { startsAt: 'desc' } } } });
+    const rec = await prisma.caseRecord.findUnique({ where: { id: id }, include: { education: { include: { preferences: true, applications: { include: { offerLetters: true }, orderBy: { createdAt: 'desc' } } } }, person: true, checklistItems: { orderBy: { createdAt: 'asc' } }, milestones: { orderBy: { dueDate: 'asc' } }, appointments: { orderBy: { startsAt: 'desc' } } } });
     if (!rec) return bad('Case not found', 404);
     return ok({ case: rec });
   } catch (e) { return handleApiError(e); }
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('education.*');
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
-    const caseRec = await prisma.caseRecord.findUnique({ where: { id: params.id } });
+    const caseRec = await prisma.caseRecord.findUnique({ where: { id: id } });
     if (!caseRec) return bad('Case not found', 404);
     assertRecordAccess(user, caseRec.ownerId);
-    const edu = await prisma.educationCase.upsert({ where: { caseRecordId: params.id }, update: parsed.data, create: { caseRecordId: params.id, ...parsed.data } });
-    await auditLog({ actorId: user.id, action: 'UPDATE', entityType: 'EducationCase', entityId: edu.id, summary: `Updated education case ${params.id}`, after: parsed.data });
+    const edu = await prisma.educationCase.upsert({ where: { caseRecordId: id }, update: parsed.data, create: { caseRecordId: id, ...parsed.data } });
+    await auditLog({ actorId: user.id, action: 'UPDATE', entityType: 'EducationCase', entityId: edu.id, summary: `Updated education case ${id}`, after: parsed.data });
     return ok({ education: edu });
   } catch (e) { return handleApiError(e); }
 }

@@ -47,7 +47,7 @@ describe('API authz guards (mocked, no DB)', () => {
     prismaMock.payment.findUnique.mockResolvedValueOnce({ id: 'p1', status: 'PENDING', allocations: [] });
     const { PATCH } = await import('../app/api/finance/payments/[id]/route');
     const req = new Request('http://localhost/api/finance/payments/p1', { method: 'PATCH', body: JSON.stringify({ status: 'REFUNDED' }) }) as any;
-    const res = await PATCH(req, { params: { id: 'p1' } });
+    const res = await PATCH(req, { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(403);
   });
 
@@ -56,7 +56,7 @@ describe('API authz guards (mocked, no DB)', () => {
     prismaMock.employeeDocument.findUnique.mockResolvedValueOnce({ id: 'doc1', employeeId: 'emp-b', storageKey: 'k', title: 'x', fileName: 'a.pdf' });
     prismaMock.employee.findFirst.mockResolvedValueOnce({ id: 'emp-a', userId: 'u-emp-a' });
     const { GET } = await import('../app/api/hrms/employee-docs/[id]/download/route');
-    const res = await GET(new Request('http://localhost/api/hrms/employee-docs/doc1/download') as any, { params: { id: 'doc1' } });
+    const res = await GET(new Request('http://localhost/api/hrms/employee-docs/doc1/download') as any, { params: Promise.resolve({ id: 'doc1' }) });
     expect(res.status).toBe(403);
   });
 
@@ -65,7 +65,7 @@ describe('API authz guards (mocked, no DB)', () => {
     prismaMock.payrollItem.findUnique.mockResolvedValueOnce({ id: 'ps1', employeeId: 'emp-b', employee: { firstName:'B', lastName:'', department:'X' }, payrollRun: { periodStart: new Date(), periodEnd: new Date() }, payments: [] });
     prismaMock.employee.findFirst.mockResolvedValueOnce({ id: 'emp-a', userId: 'u-emp-a' });
     const { GET } = await import('../app/api/hrms/payslips/[id]/download/route');
-    const res = await GET(new Request('http://localhost/api/hrms/payslips/ps1/download') as any, { params: { id: 'ps1' } });
+    const res = await GET(new Request('http://localhost/api/hrms/payslips/ps1/download') as any, { params: Promise.resolve({ id: 'ps1' }) });
     expect(res.status).toBe(403);
   });
 
@@ -86,7 +86,7 @@ describe('API authz guards (mocked, no DB)', () => {
     sessionState.user = makeUser({ id: 'u-other', roles: ['Counsellor'], permissions: ['crm.*'] });
     prismaMock.caseRecord.findUnique.mockResolvedValueOnce({ id: 'c1', ownerId: 'owner-a', deletedAt: null, title:'x' });
     const { GET } = await import('../app/api/cases/[id]/route');
-    const res = await GET(new Request('http://localhost/api/cases/c1') as any, { params: { id: 'c1' } });
+    const res = await GET(new Request('http://localhost/api/cases/c1') as any, { params: Promise.resolve({ id: 'c1' }) });
     expect(res.status).toBe(403);
   });
 
@@ -102,7 +102,7 @@ describe('API authz guards (mocked, no DB)', () => {
     prismaMock.attendanceRecord = { findUnique: vi.fn(async () => ({ id: 'a1', employeeId: 'emp-b', status: 'PRESENT' })), update: vi.fn(async () => ({})) };
     const { PATCH } = await import('../app/api/hrms/attendance/[id]/route');
     const req = new Request('http://localhost/api/hrms/attendance/a1', { method:'PATCH', body: JSON.stringify({ status: 'ABSENT' }) }) as any;
-    const res = await PATCH(req, { params: { id: 'a1' } });
+    const res = await PATCH(req, { params: Promise.resolve({ id: 'a1' }) });
     expect(res.status).toBe(403);
   });
 
@@ -122,7 +122,7 @@ describe('API authz guards (mocked, no DB)', () => {
     sessionState.user = makeUser({ id: 'u-other', roles: ['Counsellor'], permissions: ['documents.*'] });
     (prismaMock as any).document = { findUnique: vi.fn(async () => ({ id:'d1', deletedAt:null, sensitivity:'NORMAL', uploadedById:'u-owner', storageKey:'k', fileName:'a.txt', mimeType:'text/plain', links: [] })) };
     const { GET } = await import('../app/api/documents/[id]/download/route');
-    const res = await GET(new Request('http://localhost/api/documents/d1/download') as any, { params: { id: 'd1' } });
+    const res = await GET(new Request('http://localhost/api/documents/d1/download') as any, { params: Promise.resolve({ id: 'd1' }) });
     expect(res.status).toBe(403);
   });
 
@@ -169,7 +169,7 @@ describe('API authz guards (mocked, no DB)', () => {
     sessionState.user = makeUser({ id: 'u-emp', roles: ['Employee'], permissions: [] });
     const { POST } = await import('../app/api/finance/payments/[id]/refund/route');
     const req = new Request('http://localhost/api/finance/payments/p1/refund', { method:'POST', body: JSON.stringify({ amount: 100, reason: 'x' }) }) as any;
-    const res = await POST(req, { params: { id: 'p1' } });
+    const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(403);
   });
 

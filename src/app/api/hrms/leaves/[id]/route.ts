@@ -12,14 +12,15 @@ function daysBetween(start: Date, end: Date) {
   return Math.max(1, Math.round((new Date(end).getTime() - new Date(start).getTime()) / ms) + 1);
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('hrms.*');
     const { assertSameOrigin } = await import('@/lib/csrf');
     assertSameOrigin(req);
     const body = await req.json(); const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
-    const before = await prisma.leaveRequest.findUnique({ where: { id: params.id }, include: { employee: true } });
+    const before = await prisma.leaveRequest.findUnique({ where: { id: id }, include: { employee: true } });
     if (!before) return bad('Not found', 404);
 
     // Manager/department scoping: HR Manager/MD/Super Admin can approve any.
@@ -33,7 +34,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       if (!isDirectManager && !isDeptHead) return bad('Forbidden - manager/department scope', 403);
     }
 
-    const leave = await prisma.leaveRequest.update({ where: { id: params.id }, data: { status: parsed.data.status, decisionNote: parsed.data.decisionNote, approverId: user.id } });
+    const leave = await prisma.leaveRequest.update({ where: { id: id }, data: { status: parsed.data.status, decisionNote: parsed.data.decisionNote, approverId: user.id } });
     await auditLog({ actorId: user.id, action: 'APPROVE_LEAVE', entityType: 'LeaveRequest', entityId: leave.id, summary: `Leave ${parsed.data.status} for ${before.employee.firstName} ${before.employee.lastName || ''}`, before: { status: before.status }, after: parsed.data });
 
     // Balance tracking: recompute the single PAID paid-leave row for the year from approved requests.

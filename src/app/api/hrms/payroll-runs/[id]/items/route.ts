@@ -15,8 +15,9 @@ const schema = z.object({
   netAmount: z.coerce.number().optional(),
 });
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
+  const { id } = await params;
     const user = await requirePermission('hrms.*');
     if (!isManagerRole(user)) return bad('Only HR managers/admins can add payroll items', 403);
     const body = await req.json(); const parsed = schema.safeParse(body);
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
 
     if (grossAmount === undefined || netAmount === undefined) return bad('Provide grossAmount/netAmount or basicSalary/components');
-    const item = await prisma.payrollItem.create({ data: { payrollRunId: params.id, employeeId: d.employeeId, grossAmount: grossAmount as any, deductions: (deductions || 0) as any, netAmount: netAmount as any } });
+    const item = await prisma.payrollItem.create({ data: { payrollRunId: id, employeeId: d.employeeId, grossAmount: grossAmount as any, deductions: (deductions || 0) as any, netAmount: netAmount as any } });
     await auditLog({ actorId: user.id, action: 'CREATE', entityType: 'PayrollItem', entityId: item.id, summary: 'Added payroll item', after: { ...d, grossAmount, deductions, netAmount, breakdown } });
     return ok({ item, breakdown }, 201);
   } catch (e) { return handleApiError(e); }
