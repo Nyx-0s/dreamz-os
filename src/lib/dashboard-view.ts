@@ -1,4 +1,4 @@
-import { isAdminRole, isManagerRole, isSuperAdmin, isTeamLeader, type SessionUser } from './rbac';
+import { isManagerRole, isSuperAdmin, isTeamLeader, type SessionUser } from './rbac';
 
 /**
  * Dashboard views (one per responsibility).
@@ -25,7 +25,8 @@ export const VIEW_TITLES: Record<DashboardView, { title: string; sub: string }> 
 export function resolveView(user: SessionUser): DashboardView {
   const roles = user.roles || [];
   if (isSuperAdmin(user)) return 'admin';
-  if (isAdminRole(user)) return 'owner';
+  // MD and CEO: leadership dashboard, by role only (a stray admin.* grant never promotes anyone).
+  if (roles.includes('MD') || roles.includes('CEO')) return 'owner';
   if (roles.includes('Finance Manager') || roles.includes('Finance')) return 'finance';
   if (roles.includes('HR Manager')) return 'hr';
   if (isTeamLeader(user)) return 'team';

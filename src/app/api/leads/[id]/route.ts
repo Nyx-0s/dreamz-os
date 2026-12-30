@@ -13,6 +13,9 @@ const updateSchema = z.object({
   score: z.number().int().min(0).max(100).nullable().optional(),
   nextFollowUpAt: z.string().nullable().optional(),
   vertical: z.string().optional(),
+  targetLanguage: z.string().nullable().optional(),
+  languageLevel: z.string().nullable().optional(),
+  feeReceivedAmount: z.coerce.number().nonnegative().nullable().optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

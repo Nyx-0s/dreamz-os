@@ -233,6 +233,20 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
       {t.active === 'LUNCH' && <div className="text-sm text-amber-800">Lunch is running — press <b>End lunch</b> when you are back at your desk.</div>}
       {t.active === 'BREAK' && <div className="text-sm text-amber-800">Break is running — press <b>End break</b> when you are back.</div>}
 
+      {data.month && (
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 mb-2">{data.month.label} at a glance</div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-sm">
+            <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] px-3 py-2"><div className="text-[11px] text-slate-500">Full days</div><div className="font-semibold">{data.month.daysPresent}</div></div>
+            <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] px-3 py-2"><div className="text-[11px] text-slate-500">Late</div><div className="font-semibold">{data.month.daysLate}</div></div>
+            <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] px-3 py-2"><div className="text-[11px] text-slate-500">Short days</div><div className="font-semibold">{data.month.daysShort}</div></div>
+            <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] px-3 py-2"><div className="text-[11px] text-slate-500">Leave / absent</div><div className="font-semibold">{data.month.daysLeave + data.month.daysAbsent}</div></div>
+            <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] px-3 py-2"><div className="text-[11px] text-slate-500">Net work</div><div className="font-semibold">{formatMinutes(data.month.workedMinutes)}</div></div>
+            <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] px-3 py-2"><div className="text-[11px] text-slate-500">Avg / day worked</div><div className="font-semibold">{formatMinutes(data.month.avgMinutes)}</div></div>
+          </div>
+        </div>
+      )}
+
       <div>
         <div className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 mb-2">Full-day checklist</div>
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">

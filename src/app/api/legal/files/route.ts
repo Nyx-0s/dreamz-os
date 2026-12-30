@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 
 // Every file kept in the legal vault: copies mirrored from the owner's Google Drive folder
 // plus anything uploaded straight into the CRM. Contents are never public - they are only
@@ -8,7 +8,7 @@ import { requirePermission } from '@/lib/rbac';
 
 export async function GET() {
   try {
-    await requirePermission('admin.*');
+    await requireLegalAccess();
     const files = await prisma.legalFile.findMany({
       orderBy: [{ folderPath: 'asc' }, { title: 'asc' }],
       take: 1000,

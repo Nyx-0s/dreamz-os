@@ -11,7 +11,7 @@ export const metadata = { title: 'Legal & Compliance' };
 export default async function LegalPage() {
   const session = await getServerSession(authOptions);
   const user = session?.user as unknown as SessionUser | undefined;
-  const isAdmin = !!user && hasPermission(user, 'admin.*');
+  const isAdmin = !!user && (hasPermission(user, 'admin.*') || hasPermission(user, 'legal.*'));
 
   return (
     <div className="space-y-6">

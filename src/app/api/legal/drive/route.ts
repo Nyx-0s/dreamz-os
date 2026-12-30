@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 import { driveFolderUrl, legalDriveFolderId } from '@/lib/legal-vault';
 
 // Status of the Google Drive mirror: which folder is connected, when it last synced, and how
@@ -9,7 +9,7 @@ import { driveFolderUrl, legalDriveFolderId } from '@/lib/legal-vault';
 
 export async function GET() {
   try {
-    await requirePermission('admin.*');
+    await requireLegalAccess();
     const folderId = legalDriveFolderId();
     const [lastSync, bySource, register] = await Promise.all([
       prisma.integrationSyncRecord.findFirst({

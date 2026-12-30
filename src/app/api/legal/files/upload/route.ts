@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 import { assertSameOrigin } from '@/lib/csrf';
 import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
@@ -25,7 +25,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await requirePermission('admin.*');
+    const user = await requireLegalAccess();
     assertSameOrigin(req);
     const rl = await checkRateLimit({ key: rateLimitKey(req, `legal-upload:${user.id}`), limit: 20, windowMs: 60_000 });
     if (!rl.ok) return bad('Too many requests', 429);

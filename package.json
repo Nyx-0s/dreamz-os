@@ -17,6 +17,7 @@
     "db:precheck-external-ref": "tsx scripts/precheck-lead-external-ref.ts",
     "roles:sync": "tsx scripts/sync-roles.ts",
     "users:onboard": "tsx scripts/onboard-user.ts",
+    "staff:purge": "tsx scripts/remove-non-executives.ts",
     "users:dev-accounts": "tsx scripts/dev-accounts.ts",
     "db:ensure:local": "bash scripts/ensure-db.sh",
     "users:name-emails": "tsx scripts/rename-employee-emails.ts"

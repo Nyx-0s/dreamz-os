@@ -23,8 +23,8 @@ export function readPrivateFile(storageKey: string) {
 }
 
 // Drive-aware async versions (used when GOOGLE_DRIVE_MODE=enabled + credentials configured)
-export async function savePrivateFileSmart(buffer: Buffer, originalName: string) {
-  return saveDriveAware(buffer, originalName);
+export async function savePrivateFileSmart(buffer: Buffer, originalName: string, folderPath?: string | null) {
+  return saveDriveAware(buffer, originalName, folderPath);
 }
 export async function readPrivateFileSmart(storageKey: string) {
   return readDriveAware(storageKey);

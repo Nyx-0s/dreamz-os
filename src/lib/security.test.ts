@@ -50,6 +50,7 @@ describe('security guardrails', () => {
         s.includes('requireUser(') ||
         s.includes('getSessionUser(') ||
         s.includes('requireAdminRole(') ||
+        s.includes('requireLegalAccess(') ||
         s.includes('requireFinanceApprover(') ||
         s.includes('authenticateDevice(') ||
         s.includes('verifyIntelligenceApiKey(');

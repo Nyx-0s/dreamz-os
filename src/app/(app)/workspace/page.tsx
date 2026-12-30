@@ -16,6 +16,9 @@ export default function WorkspacePage() {
   const [newTask, setNewTask] = useState({ title:'', priority:'MEDIUM', dueAt:'', assigneeId:'' });
   const [users, setUsers] = useState<{id:string;name:string}[]>([]);
   const [canAssign, setCanAssign] = useState(false);
+  const [roles, setRoles] = useState<string[]>([]);
+  // MD and CEO get tasks, CRM and notifications here — not attendance or leave self-service.
+  const exec = roles.includes('MD') || roles.includes('CEO');
 
   async function load() {
     setLoading(true);
@@ -37,6 +40,9 @@ export default function WorkspacePage() {
     finally { setLoading(false); }
   }
   useEffect(()=>{ load(); }, []);
+  useEffect(() => {
+    fetch('/api/auth/session').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.user?.roles) setRoles(j.user.roles); }).catch(() => {});
+  }, []);
 
   async function createTask(e: React.FormEvent) {
     e.preventDefault();
@@ -71,7 +77,7 @@ export default function WorkspacePage() {
       {err && <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded p-2">{err}</div>}
       {loading && <div className="text-sm text-slate-500">Loading workspace...</div>}
 
-      <SelfAttendance compact />
+      {!exec && <SelfAttendance compact />}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[{label:'My open tasks', value: tasks.filter(t=>!['DONE','CANCELLED'].includes(t.status)).length}, {label:'Overdue tasks', value: overdueTasks.length}, {label:"Today's follow-ups", value: todayFollowUps.length}, {label:'Unread notifications', value: notifications.filter((n:any)=>['PENDING','SENT'].includes(n.status)).length}].map(c=> (
@@ -95,8 +101,10 @@ export default function WorkspacePage() {
           <h2 className="font-semibold mb-3">Personal activity summary</h2>
           <div className="text-sm text-slate-600 space-y-2">
             <div>Employee profile: <span className="font-medium text-[#1d1d1a]">{self?.employee?.name || 'Not linked'}</span></div>
-            <div>Pending leave requests (mine): <span className="font-medium">{(self?.leaves||[]).filter((l:any)=>l.status==='PENDING').length}</span></div>
-            <div>Recent attendance records: <span className="font-medium">{(self?.attendance||[]).length}</span></div>
+            {!exec && <div>Pending leave requests (mine): <span className="font-medium">{(self?.leaves||[]).filter((l:any)=>l.status==='PENDING').length}</span></div>}
+            {!exec && <div>Recent attendance records: <span className="font-medium">{(self?.attendance||[]).length}</span></div>}
+            {exec && <div>Open tasks: <span className="font-medium">{tasks.filter(t=>!['DONE','CANCELLED'].includes(t.status)).length}</span></div>}
+            {exec && <div>Leads in view: <span className="font-medium">{leads.length}</span></div>}
             <div className="pt-2 flex gap-2 flex-wrap"><Link className="btn-secondary" href="/my-workspace">Open My Workspace</Link><Link className="btn-secondary" href="/notifications">Notifications</Link></div>
           </div>
         </div>

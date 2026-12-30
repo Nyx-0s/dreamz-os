@@ -247,6 +247,10 @@ model Lead {
   status            LeadStatus        @default(NEW)
   score             Int?
   interestedService String?
+  // Reception / immigration intake: language + CEFR level (e.g. B2 German, A1 French) and fee received.
+  targetLanguage    String?
+  languageLevel     String?
+  feeReceivedAmount Decimal?          @db.Decimal(12, 2)
   notes             String?
   nextFollowUpAt    DateTime?
   convertedAt       DateTime?
@@ -1147,6 +1151,8 @@ model Document {
   mimeType     String?
   sizeBytes    Int?
   storageKey   String
+  // Logical Drive folder path, e.g. "Dreamz Power CRM/Immigration/Study Visa".
+  folder       String?
   sensitivity  DocumentSensitivity @default(NORMAL)
   uploadedById String?
   links        DocumentLink[]

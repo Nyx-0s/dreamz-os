@@ -24,9 +24,11 @@ async function main() {
     CEO: 'Chief Executive Officer — finance approver, org-wide visibility',
     'HR Manager': 'HR administration across all employees',
     'Operations Manager': 'Operations lead for CRM and delivery verticals',
-    'Team Leader': 'Leads a team: team-scoped CRM, attendance and leave',
-    Employee: 'Standard employee: own CRM records and documents',
+    'Team Leader': 'Leads a team: team-scoped CRM, immigration, academy, legal, attendance and leave; assigns tasks to the team',
+    Employee: 'Standard employee: own tasks, create leads and attendance only',
     'Finance Manager': 'Records finances; final approval stays with MD/CEO',
+    Trainer: 'Trainer: CRM, Academy student entry/attendance/assessments, documents, legal, reports',
+    Reception: 'Reception: trainer access plus immigration lead intake (language level, fee received)',
   };
 
   let permissionsCreated = 0;

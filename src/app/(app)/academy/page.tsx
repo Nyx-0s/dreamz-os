@@ -2,8 +2,13 @@
 import { useEffect, useState } from 'react';
 import { VerticalCases } from '@/components/vertical-cases';
 import { BulkAttendanceGrid } from '@/components/bulk-attendance';
+import { TrainerAcademy } from '@/components/trainer-academy';
+
+// Roles that manage the full academy (courses, batches, fee structures, finance).
+const FULL_ACADEMY_ROLES = ['Super Admin', 'MD', 'CEO', 'Team Leader', 'Ops Manager', 'HR Manager', 'Finance Manager'];
 
 export default function AcademyPage() {
+  const [roles, setRoles] = useState<string[] | null>(null);
   const [courses, setCourses] = useState<any[]>([]);
   const [batches, setBatches] = useState<any[]>([]);
   const [enrollments, setEnrollments] = useState<any[]>([]);
@@ -42,7 +47,12 @@ export default function AcademyPage() {
     setAttForm(f=>({ ...f, enrollmentId: f.enrollmentId || e.enrollments?.[0]?.id || '' }));
     setAssessForm(f=>({ ...f, enrollmentId: f.enrollmentId || e.enrollments?.[0]?.id || '' }));
   }
-  useEffect(()=>{ load(); }, []);
+  useEffect(() => {
+    fetch('/api/auth/session').then((r) => (r.ok ? r.json() : null)).then((j) => setRoles(j?.user?.roles || [])).catch(() => setRoles([]));
+  }, []);
+  // Trainers and Reception get the simplified view: enter student, attendance, mock exams.
+  const trainerOnly = !!roles && (roles.includes('Trainer') || roles.includes('Reception')) && !roles.some((r) => FULL_ACADEMY_ROLES.includes(r));
+  useEffect(()=>{ if (roles && !trainerOnly) load(); }, [roles, trainerOnly]);
   useEffect(() => { setBulkBatchId((b) => b || batches[0]?.id || ''); }, [batches]);
   useEffect(() => {
     if (!bulkBatchId || !bulkDate) { setBulkExisting({}); return; }
@@ -63,6 +73,9 @@ export default function AcademyPage() {
     if(!res.ok){ setErr(data.error || 'Failed'); return false; }
     setMsg(okMsg); await load(); return true;
   }
+
+  if (roles === null) return <div className="text-sm text-slate-500">Loading…</div>;
+  if (trainerOnly) return <TrainerAcademy canRecordFees={!!roles?.includes('Reception')} />;
 
   return (
     <div className="space-y-8">

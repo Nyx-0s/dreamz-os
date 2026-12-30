@@ -222,6 +222,17 @@ export async function requireAdminRole() {
   return user;
 }
 
+/** Legal & compliance vault access: Super Admin, `admin.*` holders, or anyone granted `legal.*`. */
+export function canAccessLegal(user: SessionUser) {
+  return isSuperAdmin(user) || hasPermission(user, 'admin.*') || hasPermission(user, 'legal.*');
+}
+
+export async function requireLegalAccess() {
+  const user = await requireUser();
+  if (!canAccessLegal(user)) throw new Error('FORBIDDEN');
+  return user;
+}
+
 /** Require the owner account (Super Admin). Used for actions MD/CEO must never take. */
 export async function requireSuperAdmin() {
   const user = await requireUser();

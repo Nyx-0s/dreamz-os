@@ -3,7 +3,7 @@ import path from 'path';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 import { assertSameOrigin } from '@/lib/csrf';
 import { auditLog } from '@/lib/audit';
 
@@ -13,7 +13,7 @@ import { auditLog } from '@/lib/audit';
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
   const { id } = await params;
-    const user = await requirePermission('admin.*');
+    const user = await requireLegalAccess();
     assertSameOrigin(req);
     const file = await prisma.legalFile.findUnique({
       where: { id: id },

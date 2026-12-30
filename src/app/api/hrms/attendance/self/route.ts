@@ -103,6 +103,45 @@ async function buildState(employeeId: string, now: Date = new Date()) {
   };
 }
 
+/** Month-to-date summary for the employee: day counts by status + net working time. */
+async function buildMonthSummary(employeeId: string, now: Date = new Date()) {
+  const dateKey = officeDateKey(now);
+  const [y, m] = dateKey.split('-').map(Number);
+  const from = officeDayRecordDate(`${y}-${String(m).padStart(2, '0')}-01`);
+  const nextMonth = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  const to = officeDayRecordDate(nextMonth);
+  const rows = await prisma.attendanceRecord.findMany({
+    where: { employeeId, date: { gte: from, lt: to } },
+    select: { date: true, status: true, workedMinutes: true, lunchMinutes: true, breakMinutes: true, checkInAt: true },
+    orderBy: { date: 'asc' },
+  });
+  // one entry per calendar day (latest row wins) so re-marks do not double count
+  const byDay = new Map<string, typeof rows[number]>();
+  for (const r of rows) byDay.set(r.date.toISOString().slice(0, 10), r);
+  const counts: Record<string, number> = { PRESENT: 0, LATE: 0, HALF_DAY: 0, ABSENT: 0, LEAVE: 0 };
+  let workedMinutes = 0, daysMarked = 0, daysSelf = 0, late = 0;
+  for (const r of byDay.values()) {
+    daysMarked += 1;
+    counts[r.status] = (counts[r.status] || 0) + 1;
+    if (r.checkInAt) { daysSelf += 1; workedMinutes += r.workedMinutes || 0; }
+    if (r.status === 'LATE') late += 1;
+  }
+  const monthName = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return {
+    month: dateKey.slice(0, 7),
+    label: monthName,
+    daysMarked,
+    daysPresent: counts.PRESENT || 0,
+    daysLate: counts.LATE || 0,
+    daysShort: counts.HALF_DAY || 0,
+    daysAbsent: counts.ABSENT || 0,
+    daysLeave: counts.LEAVE || 0,
+    daysSelf,
+    workedMinutes,
+    avgMinutes: daysSelf ? Math.round(workedMinutes / daysSelf) : 0,
+  };
+}
+
 export async function GET() {
   try {
     const user = await requireUser();
@@ -110,11 +149,14 @@ export async function GET() {
     if (!emp) {
       return ok({ linked: false, message: 'No employee profile is linked to this account. Ask HR/Admin to link your user to an employee record.' });
     }
-    const today = await buildState(emp.id);
+    const now = new Date();
+    const today = await buildState(emp.id, now);
+    const month = await buildMonthSummary(emp.id, now);
     return ok({
       linked: true,
       employee: { id: emp.id, name: `${emp.firstName} ${emp.lastName || ''}`.trim(), department: emp.department || null, designation: emp.designation || null },
       today,
+      month,
     });
   } catch (e) {
     return handleApiError(e);

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 import { handleApiError } from '@/lib/api';
 import { assertSameOrigin } from '@/lib/csrf';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
@@ -13,7 +13,7 @@ export const maxDuration = 60;
 // `done` is true. The folder id comes from configuration (never from the request).
 export async function POST(req: NextRequest) {
   try {
-    const user = await requirePermission('admin.*');
+    const user = await requireLegalAccess();
     assertSameOrigin(req);
     const rl = await checkRateLimit({ key: rateLimitKey(req, `legal-drive-sync:${user.id}`), limit: 30, windowMs: 60_000 });
     if (!rl.ok) return NextResponse.json({ error: 'Too many sync requests - wait a minute and try again.' }, { status: 429 });

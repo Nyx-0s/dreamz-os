@@ -29,6 +29,8 @@ export const APPROVED_ROLES = [
   'Team Leader',
   'Employee',
   'Finance Manager',
+  'Trainer',
+  'Reception',
 ] as const;
 
 export type ApprovedRole = (typeof APPROVED_ROLES)[number];
@@ -36,8 +38,8 @@ export type ApprovedRole = (typeof APPROVED_ROLES)[number];
 /** Roles that may approve any financial movement (owner policy: MD or CEO; Super Admin retains break-glass access). */
 export const FINANCE_APPROVER_ROLES: string[] = ['Super Admin', 'MD', 'CEO'];
 
-/** Roles that can administer users/roles/permissions. */
-export const ADMIN_ROLES: string[] = ['Super Admin', 'MD', 'CEO'];
+/** Roles that can administer users/roles/permissions. Owner policy: Super Admin only (god mode). */
+export const ADMIN_ROLES: string[] = ['Super Admin'];
 
 /**
  * The owner account: above MD and CEO. Sees every dashboard/view, can administer every account,
@@ -57,19 +59,25 @@ export const HR_ADMIN_ROLES: string[] = ['Super Admin', 'MD', 'CEO', 'HR Manager
 /** Permission bundles for approved roles. Missing bundles never remove legacy permissions. */
 export const ROLE_PERMISSIONS: Record<ApprovedRole, string[]> = {
   'Super Admin': ['*'],
-  MD: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'admin.*'],
-  CEO: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'admin.*'],
+  // MD / CEO run the business but do NOT have user-administration (god mode); only Super Admin has it.
+  MD: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'legal.*'],
+  CEO: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'legal.*'],
   'HR Manager': ['hrms.*', 'documents.*', 'reports.*', 'calls.*'],
   'Operations Manager': ['crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'documents.*', 'reports.*', 'calls.*'],
   // hrms.* is scoped to the leader's own team/department by scopedEmployeeIds()/canManageEmployee(); payroll approval is separately gated to MD/CEO.
-  'Team Leader': ['crm.*', 'pipelines.*', 'documents.*', 'reports.*', 'calls.read', 'hrms.*'],
-  Employee: ['crm.*', 'documents.*'],
+  'Team Leader': ['crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'documents.*', 'reports.*', 'calls.read', 'hrms.*', 'legal.*'],
+  // Standard employee: create leads, own tasks, self attendance only.
+  Employee: ['crm.*'],
   'Finance Manager': ['finance.*', 'reports.*'],
+  // Trainer: CRM, DUP (dedupe), messages, notifications, reports, Academy (student entry/attendance/assessments), Documents, Legal, Settings.
+  Trainer: ['crm.*', 'academy.*', 'documents.*', 'legal.*', 'reports.*'],
+  // Reception: everything trainers have, plus immigration lead intake (language level, fee received).
+  Reception: ['crm.*', 'academy.*', 'documents.*', 'legal.*', 'reports.*', 'immigration.*'],
 };
 
 export const ALL_PERMISSION_KEYS = [
   '*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*',
-  'hrms.*', 'finance.*', 'documents.*', 'reports.*', 'settings.*', 'admin.*', 'calls.*', 'calls.read', 'calls.manage',
+  'hrms.*', 'finance.*', 'documents.*', 'reports.*', 'settings.*', 'admin.*', 'calls.*', 'calls.read', 'calls.manage', 'legal.*',
 ] as const;
 
 export function isApprovedRole(role: string): role is ApprovedRole {

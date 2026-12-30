@@ -71,6 +71,22 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [form, setForm] = useState({ name: '', email: '', roles: [] as string[], department: '', designation: '' });
   const [showAdd, setShowAdd] = useState(false);
+  const [purgeStep, setPurgeStep] = useState<0 | 1 | 2>(0);
+  const [purgeBusy, setPurgeBusy] = useState(false);
+  const [purgeMsg, setPurgeMsg] = useState('');
+
+  async function runPurge() {
+    setPurgeBusy(true); setErr(''); setMsg(''); setPurgeMsg('');
+    try {
+      const res = await fetch('/api/admin/purge-non-executives', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'REMOVE' }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setErr(d.error || 'Clean-up failed'); setPurgeStep(0); return; }
+      const s = d.summary;
+      setPurgeMsg(`Archived ${s.usersArchived} account(s) and ${s.employeesArchived} employee record(s). Kept ${s.kept.length}: ${s.kept.map((k: any) => k.email).join(', ')}.`);
+      setPurgeStep(0);
+      await load();
+    } finally { setPurgeBusy(false); }
+  }
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -204,6 +220,25 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
           </div>
           <button type="button" className="btn-primary text-sm" onClick={() => setShowAdd((s) => !s)}>{showAdd ? 'Close' : 'Add user'}</button>
         </div>
+
+        {superAdmin && (
+          <div className="rounded-xl border border-[#f0d9d9] bg-[#fdf8f7] p-3 mb-4">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="text-sm text-slate-600">
+                <span className="font-medium text-[#1d1d1a]">Clean start:</span> archive every staff account except Super Admin, MD and CEO. Accounts are deactivated (not deleted) so history stays, and you can add people back one by one with the exact roles and permissions they need.
+              </div>
+              {purgeStep === 0 && <button type="button" className="btn-secondary text-sm" onClick={() => { setPurgeMsg(''); setPurgeStep(1); }}>Remove non-executive staff</button>}
+            </div>
+            {purgeStep === 1 && (
+              <div className="mt-3 flex items-center gap-2 flex-wrap text-sm">
+                <span className="text-red-700">Remove everyone except Super Admin, MD and CEO? They will no longer be able to sign in.</span>
+                <button type="button" className="btn-primary text-sm" disabled={purgeBusy} onClick={runPurge}>{purgeBusy ? 'Working…' : 'Yes, archive them'}</button>
+                <button type="button" className="btn-secondary text-sm" disabled={purgeBusy} onClick={() => setPurgeStep(0)}>Cancel</button>
+              </div>
+            )}
+            {purgeMsg && <div className="mt-2 text-sm text-green-800">{purgeMsg}</div>}
+          </div>
+        )}
 
         {showAdd && (
           <form onSubmit={createUser} className="rounded-xl border border-[#e3e5dc] bg-[#fbfcf8] p-4 space-y-3 mb-4">

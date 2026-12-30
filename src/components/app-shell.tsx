@@ -9,6 +9,7 @@ import { PageFlip } from '@/components/page-flip';
 import { GlobalSearch } from '@/components/global-search';
 import { SoundToggle } from '@/components/sound-toggle';
 import { PassportEmblem } from '@/components/passport-emblem';
+import { BrandMark } from '@/components/brand-mark';
 import { DesktopNotifications } from '@/components/desktop-notifications';
 
 type NavItem = { href: string; label: string; short: string; need?: string[]; anyRole?: string[]; onlyRoles?: string[] };
@@ -19,12 +20,12 @@ const nav: NavItem[] = [
   { href: '/my-workspace', label: 'My Workspace', short: 'ME' },
   { href: '/leads', label: 'CRM', short: 'CRM', need: ['crm.*'] },
   { href: '/dedupe', label: 'Dedupe', short: 'DUP', need: ['crm.*'] },
-  { href: '/calls', label: 'Calls', short: 'CAL', need: ['calls.*', 'calls.read', 'hrms.*', 'reports.*'] },
+  { href: '/calls', label: 'Calls', short: 'CAL', need: ['calls.*', 'calls.read', 'calls.manage'] },
   { href: '/messages', label: 'Messages', short: 'MSG' },
   { href: '/notifications', label: 'Notifications', short: 'NTF' },
   { href: '/reports', label: 'Reports', short: 'RPT', need: ['reports.*'] },
-  { href: '/pipelines', label: 'Pipelines', short: 'PIPE', need: ['pipelines.*', 'crm.*'] },
-  { href: '/immigration', label: 'Immigration', short: 'IMM', need: ['immigration.*', 'crm.*'] },
+  { href: '/pipelines', label: 'Pipelines', short: 'PIPE', need: ['pipelines.*'] },
+  { href: '/immigration', label: 'Immigration', short: 'IMM', need: ['immigration.*'] },
   { href: '/academy', label: 'Academy', short: 'ACA', need: ['academy.*'] },
   { href: '/mbbs', label: 'MBBS', short: 'MBBS', need: ['mbbs.*'] },
   { href: '/education', label: 'Education', short: 'EDU', need: ['education.*'] },
@@ -33,10 +34,10 @@ const nav: NavItem[] = [
   { href: '/hrms', label: 'HRMS', short: 'HR', need: ['hrms.*'], anyRole: ['Team Leader', 'Operations Manager', 'HR Manager'] },
   { href: '/finance', label: 'Finance', short: 'FIN', need: ['finance.*'] },
   { href: '/documents', label: 'Documents', short: 'DOC', need: ['documents.*'] },
-  { href: '/legal', label: 'Legal', short: 'LEG' },
+  { href: '/legal', label: 'Legal', short: 'LEG', need: ['legal.*', 'admin.*'] },
   { href: '/audit', label: 'Audit Explorer', short: 'AUD', need: ['settings.*', 'admin.*'], anyRole: ['HR Manager'] },
   { href: '/employee-records', label: 'Employee Records', short: 'EMP', onlyRoles: ['Super Admin'] },
-  { href: '/settings', label: 'Settings', short: 'SET', need: ['settings.*', 'admin.*'] },
+  { href: '/settings', label: 'Settings', short: 'SET' },
 ];
 
 function hasPerm(user: { roles?: string[]; permissions?: string[] }, permission: string) {
@@ -51,6 +52,7 @@ function hasPerm(user: { roles?: string[]; permissions?: string[] }, permission:
 function visibleNav(user: { roles?: string[]; permissions?: string[] }) {
   const roles = user.roles || [];
   return nav.filter((item) => {
+    if (item.onlyRoles) return item.onlyRoles.some((r) => roles.includes(r));
     const byPerm = !item.need || item.need.some((p) => hasPerm(user, p));
     const byRole = !!item.anyRole && item.anyRole.some((r) => roles.includes(r));
     return byPerm || byRole;
@@ -145,7 +147,9 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
             <div className="passport-cover-top">
               <div className="passport-emblem">
                 <div className="passport-emblem-ring">
-                  <div className="passport-emblem-core">DP</div>
+                  <div className="passport-emblem-core">
+                    <BrandMark size={44} />
+                  </div>
                 </div>
               </div>
               <div className="passport-country">DREAMZ POWER</div>

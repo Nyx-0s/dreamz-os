@@ -168,7 +168,6 @@ export default function LoginPage() {
                 <div className="lp-endpaper-guilloche" aria-hidden="true" />
                 <div className="lp-endpaper-frame" aria-hidden="true" />
                 <div className="lp-endpaper-inner">
-                  <PassportEmblem size={104} />
                   <div className="lp-endpaper-title">DREAMZ POWER</div>
                   <div className="lp-endpaper-sub">OFFICIAL OPERATING PASSPORT</div>
                   <div className="lp-endpaper-rule" aria-hidden="true" />

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 import { assertSameOrigin } from '@/lib/csrf';
 import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
@@ -20,7 +20,7 @@ const createSchema = z.object({
 
 export async function GET() {
   try {
-    await requirePermission('admin.*');
+    await requireLegalAccess();
     const items = await prisma.legalRegisterItem.findMany({
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: { file: { select: { id: true, title: true, fileName: true, mimeType: true, sizeBytes: true, source: true } } },
@@ -33,7 +33,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const user = await requirePermission('admin.*');
+    const user = await requireLegalAccess();
     assertSameOrigin(req);
     const rl = await checkRateLimit({ key: rateLimitKey(req, `legal-register:${user.id}`), limit: 30, windowMs: 60_000 });
     if (!rl.ok) return bad('Too many requests', 429);

@@ -2,6 +2,7 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { playPageFlip } from '@/lib/sound';
+import { BrandMark } from '@/components/brand-mark';
 
 export function PageFlip() {
   const pathname = usePathname();
@@ -35,7 +36,7 @@ export function PageFlip() {
         <div className="page-flip-face page-flip-back">
           <div className="page-flip-texture" />
           <div className="page-flip-lines" />
-          <div className="page-flip-watermark">DP</div>
+          <div className="page-flip-watermark"><BrandMark size={120} /></div>
         </div>
       </div>
       <div key={'shadow-'+key} className="page-flip-moving-shadow" />

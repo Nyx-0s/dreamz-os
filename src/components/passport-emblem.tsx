@@ -1,4 +1,5 @@
-import { useId } from 'react';
+'use client';
+import { useId, useState } from 'react';
 
 /**
  * Gilded crest used on the passport cover and preloader.
@@ -8,6 +9,23 @@ export function PassportEmblem({ size = 120, className = '' }: { size?: number; 
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const gold = `url(#pe-g-${uid})`;
   const foil = `url(#pe-f-${uid})`;
+  const [noLogo, setNoLogo] = useState(false);
+
+  // Real logo (public/brand/logo.png) takes the place of the DP crest as soon as it is present.
+  if (!noLogo) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src="/brand/logo.png"
+        alt="Dreamz Power"
+        width={size}
+        height={size}
+        className={className}
+        style={{ width: size, height: size, objectFit: 'contain' }}
+        onError={() => setNoLogo(true)}
+      />
+    );
+  }
 
   return (
     <svg viewBox="0 0 200 200" width={size} height={size} className={className} aria-hidden="true" focusable="false">

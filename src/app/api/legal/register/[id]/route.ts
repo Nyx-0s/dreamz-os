@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 import { assertSameOrigin } from '@/lib/csrf';
 import { auditLog } from '@/lib/audit';
 import { EXPIRY_DATE_RE, LEGAL_FILE_SUMMARY, LEGAL_STATUSES, parseExpiryDate } from '@/lib/legal-vault';
@@ -22,7 +22,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
-    const user = await requirePermission('admin.*');
+    const user = await requireLegalAccess();
     assertSameOrigin(req);
 
     const body = await req.json().catch(() => null);
@@ -82,7 +82,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
 export async function DELETE(req: NextRequest, { params }: Params) {
   try {
-    const user = await requirePermission('admin.*');
+    const user = await requireLegalAccess();
     assertSameOrigin(req);
     const { id } = await params;
     const item = await prisma.legalRegisterItem.findUnique({ where: { id }, select: { id: true, title: true, category: true, status: true, fileId: true } });

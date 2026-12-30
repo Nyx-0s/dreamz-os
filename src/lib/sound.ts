@@ -140,7 +140,8 @@ export function playPageFlip(): void {
   if (!isSoundEnabled()) return;
   const ac = getContext();
   if (!ac) return;
-  swish(ac, { volume: 0.5, duration: 0.6, openHz: 640, closeHz: 2700, land: 0.78, landHz: 420, landGain: 0.9 });
+  // Kept deliberately very soft — a barely-there paper rustle, no thump.
+  swish(ac, { volume: 0.11, duration: 0.38, openHz: 900, closeHz: 2400, land: 0.8, landHz: 520, landGain: 0.25 });
 }
 
 /** Passport cover opening: a broader, leatherier sweep with a deeper settle. */
@@ -148,23 +149,6 @@ export function playCoverOpen(): void {
   if (!isSoundEnabled()) return;
   const ac = getContext();
   if (!ac) return;
-  swish(ac, { volume: 0.62, duration: 0.95, openHz: 380, closeHz: 1500, land: 0.82, landHz: 190, landGain: 1.25 });
-  // faint leather "tap" right at the start of the motion
-  try {
-    const t0 = ac.currentTime + 0.02;
-    const src = ac.createBufferSource();
-    src.buffer = noiseBuffer(ac);
-    const low = ac.createBiquadFilter();
-    low.type = 'lowpass';
-    low.frequency.setValueAtTime(260, t0);
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.016);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
-    src.connect(low).connect(g).connect(ac.destination);
-    src.start(t0);
-    src.stop(t0 + 0.12);
-  } catch {
-    /* ignore */
-  }
+  // Soft page-flip on the cover too: gentle sweep, no leather tap / background thump.
+  swish(ac, { volume: 0.13, duration: 0.55, openHz: 620, closeHz: 1900, land: 0.84, landHz: 480, landGain: 0.2 });
 }

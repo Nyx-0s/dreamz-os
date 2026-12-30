@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { bad, handleApiError } from '@/lib/api';
-import { requirePermission } from '@/lib/rbac';
+import { requireLegalAccess } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { readPrivateFileSmart } from '@/lib/storage';
 
@@ -16,7 +16,7 @@ function contentDisposition(name: string) {
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
   const { id } = await params;
-    const user = await requirePermission('admin.*');
+    const user = await requireLegalAccess();
     const file = await prisma.legalFile.findUnique({ where: { id: id }, select: { id: true, title: true, fileName: true, mimeType: true, storageKey: true } });
     if (!file) return bad('File not found', 404);
 

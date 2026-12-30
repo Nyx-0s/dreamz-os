@@ -42,8 +42,8 @@ describe('password policy', () => {
 });
 
 describe('owner-approved organisation definitions', () => {
-  it('contains the eight approved roles and twelve departments', () => {
-    expect([...APPROVED_ROLES]).toEqual(['Super Admin', 'MD', 'CEO', 'HR Manager', 'Operations Manager', 'Team Leader', 'Employee', 'Finance Manager']);
+  it('contains the ten approved roles and twelve departments', () => {
+    expect([...APPROVED_ROLES]).toEqual(['Super Admin', 'MD', 'CEO', 'HR Manager', 'Operations Manager', 'Team Leader', 'Employee', 'Finance Manager', 'Trainer', 'Reception']);
     expect(DEPARTMENTS).toHaveLength(12);
     expect(DEPARTMENTS).toContain('HR & Administration');
     expect(DEPARTMENTS).toContain('IT & Automation');

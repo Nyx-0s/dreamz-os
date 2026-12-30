@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { savePrivateFileSmart } from '@/lib/storage';
+import { resolveDocumentFolder, fullDocumentPath } from '@/lib/document-folders';
 
 const ALLOWED = new Set(['application/pdf','image/jpeg','image/png','image/webp','text/plain','application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
 const MAX_BYTES = 10 * 1024 * 1024; // 10MB
@@ -22,6 +23,12 @@ export async function POST(req: NextRequest) {
     const sensitivity = String(form.get('sensitivity') || 'NORMAL');
     const caseId = String(form.get('caseId') || '');
     const personId = String(form.get('personId') || '');
+    const domain = String(form.get('domain') || '');
+    const subDomain = String(form.get('subDomain') || '');
+    const folderChoice = resolveDocumentFolder(domain, subDomain);
+    if (!folderChoice.ok) return bad('Unknown document folder', 400);
+    const folderRel = folderChoice.relative;
+    const folderFull = fullDocumentPath(folderRel);
     if (!(file instanceof File)) return bad('File is required', 400);
     if (!title.trim()) return bad('Title is required', 400);
     if (file.size > MAX_BYTES) return bad('File too large (max 10MB)', 400);
@@ -40,7 +47,7 @@ export async function POST(req: NextRequest) {
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
-    const saved = await savePrivateFileSmart(bytes, file.name || 'upload');
+    const saved = await savePrivateFileSmart(bytes, file.name || 'upload', folderFull);
 
     const doc = await prisma.document.create({
       data: {
@@ -49,6 +56,7 @@ export async function POST(req: NextRequest) {
         mimeType: file.type || null,
         sizeBytes: file.size,
         storageKey: saved.storageKey,
+        folder: folderFull,
         sensitivity: sensitivity === 'SENSITIVE' ? 'SENSITIVE' : 'NORMAL',
         uploadedById: user.id,
         links: {
@@ -61,6 +69,6 @@ export async function POST(req: NextRequest) {
     });
     await prisma.documentAccessLog.create({ data: { documentId: doc.id, userId: user.id, action: 'UPLOAD' } });
     await auditLog({ actorId: user.id, action: 'UPLOAD_DOCUMENT', entityType: 'Document', entityId: doc.id, summary: `Uploaded document ${doc.title}`, after: { fileName: doc.fileName, sensitivity: doc.sensitivity, caseId: caseId || null } });
-    return ok({ document: { id: doc.id, title: doc.title, fileName: doc.fileName, sensitivity: doc.sensitivity } }, 201);
+    return ok({ document: { id: doc.id, title: doc.title, fileName: doc.fileName, sensitivity: doc.sensitivity, folder: doc.folder } }, 201);
   } catch (e) { return handleApiError(e); }
 }

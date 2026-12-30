@@ -14,7 +14,7 @@ async function main() {
 
   const permissions = [
     'crm.*','pipelines.*','immigration.*','academy.*','mbbs.*','education.*','infra.*','foundation.*',
-    'hrms.*','finance.*','documents.*','reports.*','settings.*','admin.*','calls.*','calls.read','calls.manage'
+    'hrms.*','finance.*','documents.*','reports.*','settings.*','admin.*','calls.*','calls.read','calls.manage','legal.*'
   ];
   for (const key of permissions) {
     await prisma.permission.upsert({ where: { key }, update: {}, create: { key, description: key } });
@@ -29,6 +29,8 @@ async function main() {
     { name: 'Finance', perms: ['finance.*','reports.*','crm.*'] },
     { name: 'Faculty', perms: ['academy.*','documents.*'] },
     { name: 'Front Desk', perms: ['crm.*','documents.*'] },
+    { name: 'Trainer', perms: ['crm.*','academy.*','documents.*','legal.*','reports.*'] },
+    { name: 'Reception', perms: ['crm.*','academy.*','documents.*','legal.*','reports.*','immigration.*'] },
   ];
 
   const roles: Record<string, string> = {};

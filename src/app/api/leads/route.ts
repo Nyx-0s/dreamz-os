@@ -15,6 +15,10 @@ const createSchema = z.object({
   sourceName: z.string().optional(),
   notes: z.string().optional(),
   ownerId: z.string().optional(),
+  // Reception / immigration intake (optional)
+  targetLanguage: z.string().optional(),
+  languageLevel: z.string().optional(),
+  feeReceivedAmount: z.coerce.number().nonnegative().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -80,6 +84,9 @@ export async function POST(req: NextRequest) {
         status: 'NEW',
         interestedService: data.interestedService,
         notes: data.notes,
+        targetLanguage: data.targetLanguage || null,
+        languageLevel: data.languageLevel || null,
+        feeReceivedAmount: data.feeReceivedAmount != null ? data.feeReceivedAmount : null,
       },
       include: { person: true, owner: true, source: true },
     });

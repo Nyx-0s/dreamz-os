@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { ReceptionLeadPanel } from '@/components/reception-lead-panel';
 
 type Lead = { id: string; vertical: string; status: string; score?: number | null; aiQualified?: boolean; aiIntent?: string | null; interestedService?: string | null; notes?: string | null; nextFollowUpAt?: string | null; createdAt: string; person: { firstName: string; lastName?: string | null; phone?: string | null; email?: string | null }; owner?: { id: string; name: string } | null; source?: { name: string } | null };
 type UserOpt = { id: string; name: string; email: string };
@@ -118,6 +119,8 @@ export default function LeadsPage() {
         </div>
         <button className="btn-secondary" onClick={exportCsv}>Export CSV</button>
       </div>
+
+      <ReceptionLeadPanel onCreated={() => load(1)} />
 
       <div className="card p-5">
         <h2 className="font-semibold mb-4">Create lead</h2>
