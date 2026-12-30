@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { ReceptionLeadPanel } from '@/components/reception-lead-panel';
 
-type Lead = { id: string; vertical: string; status: string; score?: number | null; aiQualified?: boolean; aiIntent?: string | null; interestedService?: string | null; notes?: string | null; nextFollowUpAt?: string | null; createdAt: string; person: { firstName: string; lastName?: string | null; phone?: string | null; email?: string | null }; owner?: { id: string; name: string } | null; source?: { name: string } | null };
+type Lead = { id: string; vertical: string; status: string; score?: number | null; aiQualified?: boolean; aiIntent?: string | null; interestedService?: string | null; notes?: string | null; nextFollowUpAt?: string | null; createdAt: string; person: { firstName: string; lastName?: string | null; phone?: string | null; email?: string | null }; owner?: { id: string; name: string } | null; source?: { name: string } | null; sheet?: { id: string; name: string } | null };
 type UserOpt = { id: string; name: string; email: string };
 
 const verticals = ['IMMIGRATION','ACADEMY','MBBS','EDUCATION','INFRA','FOUNDATION','GENERAL'];
@@ -175,7 +175,7 @@ export default function LeadsPage() {
                     <td><input type="checkbox" checked={!!selected[l.id]} onChange={e=>setSelected(prev=>({...prev,[l.id]:e.target.checked}))} /></td>
                     <td className="font-medium"><a className="text-brand-700 hover:underline" href={`/leads/${l.id}`}>{l.person.firstName} {l.person.lastName || ''}</a><div className="text-xs text-slate-400">{l.person.email || ''}</div></td>
                     <td>{l.person.phone || '-'}</td>
-                    <td><span className="px-2 py-1 rounded bg-slate-100 text-xs">{l.vertical}</span></td>
+                    <td><span className="px-2 py-1 rounded bg-slate-100 text-xs">{l.vertical}</span>{l.sheet && <div className="mt-1"><span className="px-2 py-0.5 rounded bg-[#f3edd9] text-[10px] text-[#7a6420]" title={`Imported from the lead sheet "${l.sheet.name}"`}>Sheet: {l.sheet.name}</span></div>}</td>
                     <td>{l.interestedService || '-'}</td>
                     <td>
                       <select className="input py-1 text-xs" value={l.status} onChange={e=>patchLead(l.id, { status: e.target.value })}>

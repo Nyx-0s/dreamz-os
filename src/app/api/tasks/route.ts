@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, assertRecordAccess, isManagerRole, isTeamLeader, canAssignWork, getSelfEmployee } from '@/lib/rbac';
+import { requirePermission, assertRecordAccess, assertLeadAccess, isManagerRole, isTeamLeader, canAssignWork, getSelfEmployee } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({
@@ -22,6 +22,12 @@ export async function GET(req: NextRequest) {
     const leadId = searchParams.get('leadId') || undefined;
     const caseId = searchParams.get('caseId') || undefined;
     const status = searchParams.get('status') || undefined;
+    // Asking for one lead's tasks requires access to that lead (sheet leads need a personal grant).
+    if (leadId) {
+      const lead = await prisma.lead.findUnique({ where: { id: leadId }, select: { id: true, ownerId: true, sheetId: true } });
+      if (!lead) return bad('Lead not found', 404);
+      await assertLeadAccess(user, lead);
+    }
     // Team Leaders see their own tasks plus everything assigned to / created by their team.
     let scope: any = isManagerRole(user) ? {} : { OR: [{ assigneeId: user.id }, { createdById: user.id }] };
     if (!isManagerRole(user) && isTeamLeader(user)) {
@@ -49,7 +55,7 @@ export async function POST(req: NextRequest) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const d = parsed.data;
-    if (d.leadId) { const lead = await prisma.lead.findUnique({ where: { id: d.leadId } }); if (!lead) return bad('Lead not found', 404); assertRecordAccess(user, lead.ownerId); }
+    if (d.leadId) { const lead = await prisma.lead.findUnique({ where: { id: d.leadId } }); if (!lead) return bad('Lead not found', 404); await assertLeadAccess(user, lead); }
     if (d.caseId) { const c = await prisma.caseRecord.findUnique({ where: { id: d.caseId } }); if (!c) return bad('Case not found', 404); assertRecordAccess(user, c.ownerId); }
     // Assigning to someone else is a manager/team-leader action (MD, CEO, Super Admin, managers, Team Leaders).
     if (d.assigneeId) {

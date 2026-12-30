@@ -79,10 +79,11 @@ describe('security guardrails', () => {
       'src/app/api/education/applications/[id]/offers/route.ts',
       'src/app/api/documents/upload/route.ts',
     ];
-    // assertCrmRecordAccess is the team-aware successor of assertRecordAccess (own / team / department scope).
+    // assertCrmRecordAccess is the team-aware successor of assertRecordAccess (own / team / department scope);
+    // assertLeadAccess is the sheet-aware lead check (team scope + per-person lead-sheet grants).
     const missing = mustHaveOwnership.filter(f => {
       const s = fs.readFileSync(path.join(process.cwd(), f), 'utf8');
-      return !s.includes('assertRecordAccess') && !s.includes('assertCrmRecordAccess');
+      return !s.includes('assertRecordAccess') && !s.includes('assertCrmRecordAccess') && !s.includes('assertLeadAccess');
     });
     expect(missing).toEqual([]);
   });

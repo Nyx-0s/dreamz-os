@@ -67,6 +67,8 @@ function setDefaults() {
   prismaMock.caseRecord = { count: fn(async () => 0), groupBy: fn(async () => []) };
   prismaMock.task = { count: fn(async () => 0) };
   prismaMock.interaction = { findMany: fn(async () => []) };
+  // Lead sheets: no per-person sheet grants unless a test sets them (lead reads then stay on the CRM scope).
+  prismaMock.leadSheetAccess = { findMany: fn(async () => []), findFirst: fn(async () => null), count: fn(async () => 0) };
   prismaMock.auditLog = { findMany: fn(async () => []), count: fn(async () => 0) };
   prismaMock.$transaction = fn(async (cb: any) => cb(prismaMock));
 }

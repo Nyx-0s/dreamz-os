@@ -64,6 +64,11 @@ export default function LeadDetailPage() {
         <a href="/leads" className="text-sm text-brand-600 hover:underline">← Back to leads</a>
         <h1 className="text-2xl font-bold mt-2">{lead.person.firstName} {lead.person.lastName || ''}</h1>
         <p className="text-sm text-slate-500">{lead.vertical} • {lead.status} • {lead.person.phone || 'no phone'} • {lead.person.email || 'no email'}</p>
+        {lead.sheet && (
+          <p className="text-xs text-slate-500 mt-1">
+            Imported from the lead sheet <a className="text-brand-700 hover:underline" href="/sheets">{lead.sheet.name}</a> — all of its columns are kept in the lead&apos;s notes below.
+          </p>
+        )}
       </div>
       {error && <div className="text-sm text-red-600">{error}</div>}
 

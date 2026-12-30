@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, assertRecordAccess, isManagerRole, canAssignWork } from '@/lib/rbac';
+import { requirePermission, assertRecordAccess, assertLeadAccess, isManagerRole, canAssignWork } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({
@@ -24,7 +24,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parsed.success) return bad('Validation failed', 400, parsed.error.flatten());
     const before = await prisma.task.findUnique({ where: { id: id } });
     if (!before) return bad('Task not found', 404);
-    if (before.leadId) { const lead = await prisma.lead.findUnique({ where: { id: before.leadId } }); if (lead) assertRecordAccess(user, lead.ownerId); }
+    if (before.leadId) { const lead = await prisma.lead.findUnique({ where: { id: before.leadId } }); if (lead) await assertLeadAccess(user, lead); }
     if (before.caseId) { const c = await prisma.caseRecord.findUnique({ where: { id: before.caseId } }); if (c) assertRecordAccess(user, c.ownerId); }
     // Re-assigning a task to someone else is a manager/leadership action (MD, CEO, Super Admin and org-wide managers).
     if (parsed.data.assigneeId !== undefined && parsed.data.assigneeId !== before.assigneeId && parsed.data.assigneeId) {

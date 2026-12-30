@@ -121,6 +121,9 @@ model User {
   conversationMemberships ConversationMember[]    @relation("ConversationMemberships")
   createdConversations    Conversation[]          @relation("ConversationCreatedBy")
   chatMessages            ChatMessage[]           @relation("ChatMessagesSent")
+  leadSheetsUploaded      LeadSheet[]             @relation("LeadSheetUploader")
+  leadSheetGrants         LeadSheetAccess[]       @relation("LeadSheetAccessUser")
+  leadSheetGrantsGiven    LeadSheetAccess[]       @relation("LeadSheetAccessGrantedBy")
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   deletedAt               DateTime?
@@ -276,10 +279,16 @@ model Lead {
   aiUpdatedAt       DateTime?
   intakeEvents      LeadIntakeEvent[]
   aiCalls           AiCallRequest[]
+  // Excel / lead-sheet import: when set, this lead is only visible to Super Admin and the
+  // individual people granted access to that sheet (never by role).
+  sheetId           String?
+  sheet             LeadSheet?        @relation(fields: [sheetId], references: [id], onDelete: SetNull)
+  sheetRow          LeadSheetRow?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   deletedAt         DateTime?
 
+  @@index([sheetId])
   @@index([vertical, status])
   @@index([ownerId])
   @@index([metaCampaignId, createdAt])
@@ -1416,4 +1425,54 @@ model LegalSignature {
   @@index([registerItemId])
   @@index([fileId])
   @@index([signedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Lead sheets: an Excel/CSV upload whose rows become CRM leads. Access is granted
+// to individual users by the Super Admin (LeadSheetAccess) — never by role.
+// ---------------------------------------------------------------------------
+model LeadSheet {
+  id           String            @id @default(uuid())
+  name         String
+  fileName     String?
+  columns      Json // string[] header labels, in sheet order
+  rowCount     Int               @default(0)
+  leadsCreated Int               @default(0)
+  uploadedById String?
+  uploadedBy   User?             @relation("LeadSheetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime          @default(now())
+  deletedAt    DateTime?
+  rows         LeadSheetRow[]
+  access       LeadSheetAccess[]
+  leads        Lead[]
+
+  @@index([createdAt])
+}
+
+model LeadSheetRow {
+  id        String    @id @default(uuid())
+  sheetId   String
+  sheet     LeadSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  rowIndex  Int
+  data      Json // { "<column header>": "<value>" }
+  leadId    String?   @unique
+  lead      Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  createdAt DateTime  @default(now())
+
+  @@unique([sheetId, rowIndex])
+  @@index([sheetId])
+}
+
+model LeadSheetAccess {
+  id          String    @id @default(uuid())
+  sheetId     String
+  sheet       LeadSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation("LeadSheetAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedById String?
+  grantedBy   User?     @relation("LeadSheetAccessGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@unique([sheetId, userId])
+  @@index([userId])
 }

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, isManagerRole, assertRecordAccess } from '@/lib/rbac';
+import { requirePermission, isManagerRole, assertLeadAccess } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
       try {
         const before = await prisma.lead.findUnique({ where: { id } });
         if (!before || before.deletedAt) { results.push({ id, ok: false, error: 'Not found' }); continue; }
-        assertRecordAccess(user, before.ownerId);
+        await assertLeadAccess(user, before);
         if (action === 'assign' && !isManagerRole(user)) { results.push({ id, ok: false, error: 'Forbidden' }); continue; }
         const data: any = {};
         if (action === 'assign') data.ownerId = ownerId;

@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
-import { hasPermission, isManagerRole, isFinanceApprover, crmScopeWhere, type SessionUser } from '@/lib/rbac';
+import { hasPermission, isManagerRole, isFinanceApprover, crmScopeWhere, leadScopeWhere, type SessionUser } from '@/lib/rbac';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +22,9 @@ export default async function ReportsPage() {
   const canFinance = hasPermission(user, 'finance.*') || isFinanceApprover(user);
   const canHr = hasPermission(user, 'hrms.*') || isFinanceApprover(user);
   const canCalls = isManager || hasPermission(user, 'calls.*');
-  const leadScope = isManager ? {} : await crmScopeWhere(user);
+  const caseScope = isManager ? {} : await crmScopeWhere(user);
+  // Lead figures include sheet leads only for Super Admin or the people personally granted that sheet.
+  const leadScope = await leadScopeWhere(user);
 
   const now = new Date();
   const todayStart = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) + 'T00:00:00+05:30');
@@ -32,8 +34,8 @@ export default async function ReportsPage() {
     prisma.lead.count({ where: { AND: [leadWhere, { status: 'CONVERTED' }] } }),
     prisma.lead.groupBy({ by: ['status'], _count: { _all: true }, where: leadWhere }),
     prisma.lead.groupBy({ by: ['vertical'], _count: { _all: true }, where: leadWhere }),
-    prisma.caseRecord.count({ where: { AND: [{ deletedAt: null }, leadScope, { status: { in: ['OPEN', 'IN_PROGRESS'] } }] } }),
-    prisma.caseRecord.groupBy({ by: ['vertical', 'status'], _count: { _all: true }, where: { AND: [{ deletedAt: null }, leadScope] } }),
+    prisma.caseRecord.count({ where: { AND: [{ deletedAt: null }, caseScope, { status: { in: ['OPEN', 'IN_PROGRESS'] } }] } }),
+    prisma.caseRecord.groupBy({ by: ['vertical', 'status'], _count: { _all: true }, where: { AND: [{ deletedAt: null }, caseScope] } }),
     canFinance ? prisma.payment.aggregate({ _sum: { amount: true }, where: { status: 'RECEIVED' } }) : Promise.resolve({ _sum: { amount: 0 } }),
     canFinance ? prisma.payment.aggregate({ _sum: { amount: true }, where: { status: 'REFUNDED' } }) : Promise.resolve({ _sum: { amount: 0 } }),
     canFinance ? prisma.charge.findMany({ include: { allocations: { include: { payment: true } } } }) : Promise.resolve([] as any[]),

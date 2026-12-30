@@ -202,6 +202,55 @@ export async function assertCrmRecordAccess(user: SessionUser, ownerId?: string 
   if (!(await canAccessCrmRecord(user, ownerId))) throw new Error('FORBIDDEN');
 }
 
+// ---------------------------------------------------------------------------
+// Lead Sheets: Excel/CSV uploads whose rows become leads. A sheet (and every lead
+// imported from it) is visible ONLY to the Super Admin and the individual people
+// the Super Admin ticks for that sheet. Role bundles never unlock sheet leads.
+// ---------------------------------------------------------------------------
+
+/** Ids of live lead sheets this user was personally granted access to. */
+export async function accessibleSheetIds(user: SessionUser): Promise<string[]> {
+  if (isSuperAdmin(user)) return [];
+  const grants = await prisma.leadSheetAccess.findMany({
+    where: { userId: user.id, sheet: { deletedAt: null } },
+    select: { sheetId: true },
+  });
+  return grants.map((g) => g.sheetId);
+}
+
+/**
+ * Lead visibility scope:
+ * - Super Admin: every lead.
+ * - Lead imported from a sheet (`sheetId` set): only that sheet's individual grantees
+ *   (plus Super Admin) — even MD/CEO/Team Leaders cannot see it without a grant.
+ * - Any other lead: the normal CRM ownership/team scope (crmScopeWhere).
+ */
+export async function leadScopeWhere(user: SessionUser): Promise<Record<string, unknown>> {
+  if (isSuperAdmin(user)) return {};
+  const base = (await crmScopeWhere(user)) as Record<string, unknown>;
+  const nonSheet = Object.keys(base).length === 0 ? { sheetId: null } : { AND: [{ sheetId: null }, base] };
+  const sheetIds = await accessibleSheetIds(user);
+  if (sheetIds.length === 0) return nonSheet;
+  return { OR: [nonSheet, { sheetId: { in: sheetIds } }] };
+}
+
+/** Record-level lead access that understands both team scope and per-person sheet grants. */
+export async function canAccessLead(user: SessionUser, lead: { ownerId?: string | null; sheetId?: string | null }): Promise<boolean> {
+  if (isSuperAdmin(user)) return true;
+  if (lead.sheetId) {
+    const grant = await prisma.leadSheetAccess.findFirst({
+      where: { sheetId: lead.sheetId, userId: user.id, sheet: { deletedAt: null } },
+      select: { id: true },
+    });
+    return !!grant;
+  }
+  return canAccessCrmRecord(user, lead.ownerId);
+}
+
+export async function assertLeadAccess(user: SessionUser, lead: { ownerId?: string | null; sheetId?: string | null }) {
+  if (!(await canAccessLead(user, lead))) throw new Error('FORBIDDEN');
+}
+
 export async function requirePermission(permission: string) {
   const user = await requireUser();
   if (!hasPermission(user, permission)) throw new Error('FORBIDDEN');

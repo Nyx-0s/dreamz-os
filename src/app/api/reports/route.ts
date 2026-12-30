@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { ok, handleApiError } from '@/lib/api';
-import { requirePermission, hasPermission, isManagerRole, isFinanceApprover, crmScopeWhere } from '@/lib/rbac';
+import { requirePermission, hasPermission, isManagerRole, isFinanceApprover, crmScopeWhere, leadScopeWhere } from '@/lib/rbac';
 
 /**
  * Role-scoped operational report.
@@ -16,10 +16,12 @@ export async function GET() {
     const canHr = hasPermission(user, 'hrms.*') || isFinanceApprover(user);
     const orgWide = isManagerRole(user);
     const scope = orgWide ? {} : await crmScopeWhere(user);
-    const leadWhere: any = { AND: [{ deletedAt: null }, scope] };
+    // Leads follow the lead scope (sheet leads only for their individual grantees); cases keep the CRM scope.
+    const leadScope = await leadScopeWhere(user);
+    const leadWhere: any = { AND: [{ deletedAt: null }, leadScope] };
     const caseWhere: any = { AND: [{ deletedAt: null }, scope] };
     const taskWhere: any = { AND: [{ status: { in: ['OPEN', 'IN_PROGRESS'] }, dueAt: { lte: new Date() } }, orgWide ? {} : { OR: [{ assigneeId: user.id }, { createdById: user.id }] }] };
-    const interactionWhere: any = orgWide ? {} : { OR: [{ userId: user.id }, { lead: scope }, { case: scope }] };
+    const interactionWhere: any = orgWide ? {} : { OR: [{ userId: user.id }, { lead: leadScope }, { case: scope }] };
 
     const [leadsTotal, leadsConverted, leadsByStatus, leadsByVertical, casesOpen, casesByVertical, paymentsReceived, refunds, charges, attendance, employees, tasksOverdue] = await Promise.all([
       prisma.lead.count({ where: leadWhere }),

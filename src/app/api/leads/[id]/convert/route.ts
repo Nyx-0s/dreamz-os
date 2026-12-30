@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, assertRecordAccess } from '@/lib/rbac';
+import { requirePermission, assertLeadAccess } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const schema = z.object({
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const lead = await prisma.lead.findUnique({ where: { id: id }, include: { person: true } });
     if (!lead || lead.deletedAt) return bad('Lead not found', 404);
-    assertRecordAccess(user, lead.ownerId);
+    await assertLeadAccess(user, lead);
 
     const pipeline = parsed.data.pipelineId
       ? await prisma.pipeline.findUnique({ where: { id: parsed.data.pipelineId }, include: { stages: { orderBy: { order: 'asc' } } } })

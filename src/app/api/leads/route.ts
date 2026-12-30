@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requirePermission, crmScopeWhere, canAssignWork } from '@/lib/rbac';
+import { requirePermission, leadScopeWhere, canAssignWork } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 
 const createSchema = z.object({
@@ -30,14 +30,14 @@ export async function GET(req: NextRequest) {
     const status = searchParams.get('status') || undefined;
     const vertical = searchParams.get('vertical') || undefined;
     const q = searchParams.get('q') || undefined;
-    const scope = (await crmScopeWhere(user)) as any;
+    const scope = (await leadScopeWhere(user)) as any;
     const and: any[] = [{ deletedAt: null }, scope];
     if (status) and.push({ status });
     if (vertical) and.push({ vertical });
     if (q) and.push({ OR: [{ person: { firstName: { contains: q, mode: 'insensitive' } } }, { person: { lastName: { contains: q, mode: 'insensitive' } } }, { person: { phone: { contains: q, mode: 'insensitive' } } }, { person: { email: { contains: q, mode: 'insensitive' } } }, { interestedService: { contains: q, mode: 'insensitive' } }] });
     const where: any = { AND: and };
     const [leads, total] = await Promise.all([
-      prisma.lead.findMany({ where, include: { person: true, owner: true, source: true }, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit }),
+      prisma.lead.findMany({ where, include: { person: true, owner: true, source: true, sheet: { select: { id: true, name: true } } }, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit }),
       prisma.lead.count({ where }),
     ]);
     return ok({ leads, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });

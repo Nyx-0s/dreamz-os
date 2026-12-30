@@ -4,7 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import {
   hasPermission, isManagerRole, isFinanceApprover, isHrAdmin, isTeamLeader,
-  crmScopeWhere, scopedEmployeeIds, type SessionUser,
+  crmScopeWhere, leadScopeWhere, scopedEmployeeIds, type SessionUser,
 } from '@/lib/rbac';
 import { resolveView, VIEW_TITLES, isLeadershipView, type DashboardView } from '@/lib/dashboard-view';
 import { LeadershipTaskForm, type TaskAssignee, type TaskTarget } from '@/components/admin/leadership-task-form';
@@ -35,7 +35,9 @@ async function loadView(user: SessionUser, view: DashboardView) {
   const leadership = isLeadershipView(view);
   const orgWide = isManagerRole(user);
   const scope = orgWide ? {} : await crmScopeWhere(user);
-  const leadWhere: any = { AND: [{ deletedAt: null }, scope] };
+  // Leads use the lead scope (sheet leads are visible only to their individual grantees); cases keep the CRM scope.
+  const leadScope = await leadScopeWhere(user);
+  const leadWhere: any = { AND: [{ deletedAt: null }, leadScope] };
   const taskScope = orgWide ? {} : { OR: [{ assigneeId: user.id }, { createdById: user.id }] };
   const canCalls = orgWide || hasPermission(user, 'calls.*') || hasPermission(user, 'calls.read') || isHrAdmin(user);
   const canFinance = isFinanceApprover(user) || view === 'finance';
@@ -130,7 +132,7 @@ async function loadView(user: SessionUser, view: DashboardView) {
         select: { id: true, name: true, roles: { include: { role: { select: { name: true } } } }, employee: { select: { department: true } } },
         orderBy: { name: 'asc' },
       }),
-      prisma.lead.findMany({ where: { deletedAt: null }, select: { id: true, vertical: true, person: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: 'desc' }, take: 40 }),
+      prisma.lead.findMany({ where: { AND: [{ deletedAt: null }, leadScope] }, select: { id: true, vertical: true, person: { select: { firstName: true, lastName: true } } }, orderBy: { createdAt: 'desc' }, take: 40 }),
       prisma.caseRecord.findMany({ where: { deletedAt: null }, select: { id: true, title: true, status: true }, orderBy: { updatedAt: 'desc' }, take: 40 }),
     ]);
     assignment = {

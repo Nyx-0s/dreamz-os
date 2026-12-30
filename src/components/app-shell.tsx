@@ -20,6 +20,7 @@ const nav: NavItem[] = [
   { href: '/my-workspace', label: 'My Workspace', short: 'ME' },
   { href: '/leads', label: 'CRM', short: 'CRM', need: ['crm.*'] },
   { href: '/dedupe', label: 'Dedupe', short: 'DUP', need: ['crm.*'] },
+  { href: '/sheets', label: 'Sheets', short: 'SHT' },
   { href: '/calls', label: 'Calls', short: 'CAL', need: ['calls.*', 'calls.read', 'calls.manage'] },
   { href: '/messages', label: 'Messages', short: 'MSG' },
   { href: '/notifications', label: 'Notifications', short: 'NTF' },

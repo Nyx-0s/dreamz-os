@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
-import { requireUser, hasPermission, isManagerRole, isHrAdmin, crmScopeWhere, scopedEmployeeIds } from '@/lib/rbac';
+import { requireUser, hasPermission, isManagerRole, isHrAdmin, crmScopeWhere, leadScopeWhere, scopedEmployeeIds } from '@/lib/rbac';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 export async function GET(req: NextRequest) {
@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
 
     const take = 5;
     const groups: any[] = [];
-    const leadScope = (await crmScopeWhere(user)) as any;
+    const leadScope = (await leadScopeWhere(user)) as any;
+    const caseScope = (await crmScopeWhere(user)) as any;
 
     if (hasPermission(user, 'crm.*')) {
       const leads = await prisma.lead.findMany({
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (hasPermission(user, 'crm.*') || hasPermission(user, 'pipelines.*')) {
-      const caseWhere: any = { AND: [{ deletedAt: null }, leadScope, { OR: [
+      const caseWhere: any = { AND: [{ deletedAt: null }, caseScope, { OR: [
         { title: { contains: q, mode: 'insensitive' } },
         { person: { firstName: { contains: q, mode: 'insensitive' } } },
         { person: { lastName: { contains: q, mode: 'insensitive' } } },
