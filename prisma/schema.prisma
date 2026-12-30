@@ -1438,6 +1438,15 @@ model LeadSheet {
   columns      Json // string[] header labels, in sheet order
   rowCount     Int               @default(0)
   leadsCreated Int               @default(0)
+  // "UPLOAD" = one-off Excel/CSV file, "GOOGLE_SHEET" = live link to a shared Google Sheet (re-synced).
+  sourceType          String    @default("UPLOAD")
+  sourceSheetId       String? // Google spreadsheet id (linked sheets only)
+  sourceGid           String? // Google worksheet tab gid
+  sourceUrl           String? // canonical link to the Google Sheet
+  defaultVertical     String    @default("AUTO") // vertical chosen at upload/link time, used on every sync
+  lastSyncedAt        DateTime? // last successful sync with Google
+  lastSyncAttemptAt   DateTime? // last sync attempt (success or failure) — throttles auto-sync
+  lastSyncError       String? // last sync failure message, cleared on success
   uploadedById String?
   uploadedBy   User?             @relation("LeadSheetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
   createdAt    DateTime          @default(now())

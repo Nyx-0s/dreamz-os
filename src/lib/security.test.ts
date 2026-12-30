@@ -45,6 +45,13 @@ describe('security guardrails', () => {
         expect(s).toContain('AI_CALL_WEBHOOK_SECRET');
         continue;
       }
+      // Daily cron for Google-Sheet-linked lead sheets: no user session; fail-closed shared-secret check.
+      if (relPosix === 'src/app/api/lead-sheets/sync/route.ts') {
+        expect(s).toContain('isAuthorizedCron(');
+        expect(s).toContain('CRON_SECRET');
+        expect(s).toContain('AUTOMATION_CRON_SECRET');
+        continue;
+      }
       const hasGuard =
         s.includes('requirePermission(') ||
         s.includes('requireUser(') ||

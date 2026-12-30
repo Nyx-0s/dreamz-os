@@ -21,6 +21,21 @@ export class LeadSheetError extends Error {}
 export type ParsedSheet = {
   columns: string[];
   rows: Record<string, string>[];
+  /** Leading data rows left out at the caller's request (live-link sync only; absent for uploads). */
+  rowOffset?: number;
+};
+
+/** Live-linked Google Sheets may grow all year, so they get a larger row/file budget than one-off uploads. */
+export const MAX_LINKED_SHEET_ROWS = 20000;
+export const MAX_LINKED_SHEET_BYTES = 10 * 1024 * 1024;
+
+export type ParseOptions = {
+  /** Overrides the 5 MB upload limit (used for live-linked Google Sheets). */
+  maxBytes?: number;
+  /** Overrides the 2,000-row upload limit (used for live-linked Google Sheets). */
+  maxRows?: number;
+  /** Skip this many leading data rows before building the result (the caller already stores them). */
+  rowOffset?: number;
 };
 
 // ---------------------------------------------------------------------------
@@ -344,7 +359,8 @@ function isEmptyRow(cells: RawCell[] | undefined): boolean {
   return !cells || cells.every((c) => cellText(c.value) === '');
 }
 
-function gridToSheet(rows: RawCell[][]): ParsedSheet {
+function gridToSheet(rows: RawCell[][], opts: ParseOptions = {}): ParsedSheet {
+  const maxRows = opts.maxRows && opts.maxRows > 0 ? opts.maxRows : MAX_SHEET_ROWS;
   // Drop leading/trailing empty rows.
   let start = 0;
   while (start < rows.length && isEmptyRow(rows[start])) start++;
@@ -373,10 +389,14 @@ function gridToSheet(rows: RawCell[][]): ParsedSheet {
     columns.push(used === 0 ? base : `${base} (${used + 1})`);
   }
 
-  const dataRows = rows.slice(start + 1, end + 1).filter((r) => !isEmptyRow(r));
-  if (dataRows.length === 0) throw new LeadSheetError('The sheet only has a header row — no lead rows were found.');
-  if (dataRows.length > MAX_SHEET_ROWS) {
-    throw new LeadSheetError(`This sheet has ${dataRows.length} rows; the limit is ${MAX_SHEET_ROWS} per upload. Split it into smaller files.`);
+  const allDataRows = rows.slice(start + 1, end + 1).filter((r) => !isEmptyRow(r));
+  if (allDataRows.length === 0) throw new LeadSheetError('The sheet only has a header row — no lead rows were found.');
+  const offset = Math.max(0, Math.min(Math.floor(opts.rowOffset || 0), allDataRows.length));
+  const dataRows = offset > 0 ? allDataRows.slice(offset) : allDataRows;
+  if (allDataRows.length - offset > maxRows) {
+    throw new LeadSheetError(opts.maxRows
+      ? `This sheet has ${allDataRows.length} rows; the limit is ${maxRows} for a linked Google Sheet. Remove very old rows from the Google Sheet and try again.`
+      : `This sheet has ${allDataRows.length} rows; the limit is ${MAX_SHEET_ROWS} per upload. Split it into smaller files.`);
   }
 
   const result: Record<string, string>[] = [];
@@ -390,21 +410,22 @@ function gridToSheet(rows: RawCell[][]): ParsedSheet {
     for (const col of columns) if (rec[col] === undefined) rec[col] = '';
     result.push(rec);
   }
-  return { columns, rows: result };
+  return offset > 0 ? { columns, rows: result, rowOffset: offset } : { columns, rows: result };
 }
 
 /**
  * Parse an uploaded .xlsx/.csv/.tsv buffer into named rows.
  * Row 1 (the first non-empty row) supplies the column labels; blank header cells become "Column N".
  */
-export function parseSpreadsheet(buffer: Buffer, fileName = ''): ParsedSheet {
+export function parseSpreadsheet(buffer: Buffer, fileName = '', opts: ParseOptions = {}): ParsedSheet {
+  const maxBytes = opts.maxBytes && opts.maxBytes > 0 ? opts.maxBytes : MAX_SHEET_FILE_BYTES;
   if (!buffer || buffer.length === 0) throw new LeadSheetError('The file is empty.');
-  if (buffer.length > MAX_SHEET_FILE_BYTES) {
-    throw new LeadSheetError(`The file is ${(buffer.length / 1048576).toFixed(1)} MB; the limit is ${MAX_SHEET_FILE_BYTES / 1048576} MB per upload.`);
+  if (buffer.length > maxBytes) {
+    throw new LeadSheetError(`The file is ${(buffer.length / 1048576).toFixed(1)} MB; the limit is ${maxBytes / 1048576} MB per upload.`);
   }
   const lower = fileName.toLowerCase();
   const isZip = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07);
-  if (isZip) return gridToSheet(readXlsxPlugin(buffer));
+  if (isZip) return gridToSheet(readXlsxPlugin(buffer), opts);
   if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
     throw new LeadSheetError('This .xlsx file could not be opened. Make sure it is a real Excel workbook (not an old .xls or password-protected file).');
   }
@@ -416,5 +437,5 @@ export function parseSpreadsheet(buffer: Buffer, fileName = ''): ParsedSheet {
   let text = buffer.toString('utf8').replace(/^\uFEFF/, '');
   // Excel's "sep=X" hint line: drop it, the delimiter is sniffed from the header row anyway.
   text = text.replace(/^sep=(.)\r?\n/i, '');
-  return gridToSheet(parseDelimited(text));
+  return gridToSheet(parseDelimited(text), opts);
 }

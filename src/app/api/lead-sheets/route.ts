@@ -13,6 +13,19 @@ export const dynamic = 'force-dynamic';
 // Importing a full sheet (up to 2000 rows) creates person + lead + row records one by one.
 export const maxDuration = 60;
 
+/** Google Sheet link details shared by every sheet in the list (linked sheets only). */
+function linkFields(s: {
+  sourceType: string; sourceUrl: string | null; lastSyncedAt: Date | null; lastSyncAttemptAt: Date | null; lastSyncError: string | null;
+}) {
+  return {
+    sourceType: s.sourceType,
+    sourceUrl: s.sourceUrl,
+    lastSyncedAt: s.lastSyncedAt,
+    lastSyncAttemptAt: s.lastSyncAttemptAt,
+    lastSyncError: s.lastSyncError,
+  };
+}
+
 /**
  * GET /api/lead-sheets
  * - Super Admin: every live sheet, who is granted on each, and the active user directory to pick from.
@@ -35,6 +48,7 @@ export async function GET() {
         sheets: sheets.map((s) => ({
           id: s.id, name: s.name, fileName: s.fileName, columns: s.columns, rowCount: s.rowCount,
           leadsCreated: s.leadsCreated, createdAt: s.createdAt, uploadedBy: s.uploadedBy, grantedUserIds: [],
+          ...linkFields(s),
         })),
         users: [],
       });
@@ -66,6 +80,7 @@ export async function GET() {
         id: s.id, name: s.name, fileName: s.fileName, columns: s.columns, rowCount: s.rowCount,
         leadsCreated: s.leadsCreated, createdAt: s.createdAt, uploadedBy: s.uploadedBy,
         grantedUserIds: s.access.map((a) => a.userId),
+        ...linkFields(s),
       })),
       // Super Admin sees every lead anyway, so granting them a sheet is pointless — leave them out of the picker.
       users: users

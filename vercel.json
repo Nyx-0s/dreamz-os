@@ -3,6 +3,10 @@
     {
       "path": "/api/integrations/meta/process",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/lead-sheets/sync",
+      "schedule": "0 1 * * *"
     }
   ]
 }

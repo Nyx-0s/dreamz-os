@@ -57,6 +57,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       sheet: {
         id: sheet.id, name: sheet.name, fileName: sheet.fileName, columns,
         rowCount: sheet.rowCount, leadsCreated: sheet.leadsCreated, createdAt: sheet.createdAt, uploadedBy: sheet.uploadedBy,
+        sourceType: sheet.sourceType, sourceUrl: sheet.sourceUrl,
+        lastSyncedAt: sheet.lastSyncedAt, lastSyncAttemptAt: sheet.lastSyncAttemptAt, lastSyncError: sheet.lastSyncError,
         // Who else has access is only shown to the Super Admin (who manages grants).
         access: admin ? sheet.access.map((a) => a.user) : undefined,
       },
