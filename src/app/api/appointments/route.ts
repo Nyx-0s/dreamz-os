@@ -25,7 +25,15 @@ export async function GET(req: NextRequest) {
     // Non-managers only see appointments linked to cases they own / unlinked ones they created context is unavailable; restrict to owned cases.
     const { isManagerRole } = await import('@/lib/rbac');
     if (!isManagerRole(user)) {
-      where.OR = [{ case: { ownerId: user.id } }, { caseId: null, person: { leads: { some: { ownerId: user.id } } } }];
+      // Appointment has no `person` relation (only personId), so resolve the people this user
+      // owns leads for first, then match on the id.
+      const myLeads = await prisma.lead.findMany({
+        where: { ownerId: user.id },
+        select: { personId: true },
+        take: 500,
+      });
+      const personIds = Array.from(new Set(myLeads.map((l) => l.personId).filter((v): v is string => !!v)));
+      where.OR = [{ case: { ownerId: user.id } }, { caseId: null, personId: { in: personIds } }];
     }
     if (caseId) {
       const c = await prisma.caseRecord.findUnique({ where: { id: caseId } });
