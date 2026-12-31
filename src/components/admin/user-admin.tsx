@@ -4,9 +4,18 @@ import { useCallback, useEffect, useState } from 'react';
 type AdminUser = {
   id: string; name: string; email: string; status: 'ACTIVE' | 'INACTIVE'; mustChangePassword: boolean;
   roles: string[]; directPermissions?: string[]; department: string | null; designation: string | null; employeeId: string | null;
+  managerId?: string | null; managerName?: string | null;
 };
 type RoleRow = { id: string; name: string; description: string | null; users: number; permissions: string[]; pending?: boolean };
 type PermissionRow = { key: string; description: string | null };
+type EmployeeOption = { id: string; name: string; department: string | null; designation: string | null; userId: string | null };
+type BulkResult = {
+  created: { name: string; email: string; roles: string[]; temporaryPassword: string }[];
+  skipped: { name: string; email: string; reason: string }[];
+  failed: { name: string; error: string }[];
+  warnings: string[];
+  errors?: { line: string; error: string }[];
+};
 
 const PERMISSION_LABELS: Record<string, string> = {
   '*': 'All permissions (Super Admin level)',
@@ -27,6 +36,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   'calls.*': 'Call logs (all)',
   'calls.read': 'Call logs — view',
   'calls.manage': 'Call logs — manage',
+  'inventory.*': 'Inventory — items, stock in/out, low-stock list',
 };
 
 function CopyButton({ value }: { value: string }) {
@@ -61,7 +71,12 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const [departments, setDepartments] = useState<string[]>([]);
   const [permissionCatalog, setPermissionCatalog] = useState<PermissionRow[]>([]);
-  const [emailDomain, setEmailDomain] = useState('dreams.local');
+  const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const [emailDomain, setEmailDomain] = useState('dreamz.local');
+  const [showBulk, setShowBulk] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [err, setErr] = useState('');
@@ -96,6 +111,7 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
       const uj = await u.json(); const rj = await r.json();
       setUsers(uj.users || []); setRoles(rj.roles || []); setDepartments(rj.departments || uj.departments || []);
       setPermissionCatalog(uj.permissionCatalog || []);
+      setEmployees(uj.employees || []);
       if (uj.emailDomain) setEmailDomain(uj.emailDomain);
     } catch { setLoadError('Could not load admin data.'); }
     setLoading(false);
@@ -126,12 +142,30 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
     setErr(''); setMsg(''); setIssued(null);
     if (editing.roles.length === 0) { setErr('A user needs at least one role.'); return; }
     setBusy(true);
-    const res = await fetch(`/api/admin/users/${editing.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: editing.name, status: editing.status, roles: editing.roles, permissions: editing.directPermissions || [], department: editing.department || null, designation: editing.designation || null }) });
+    const res = await fetch(`/api/admin/users/${editing.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: editing.name, status: editing.status, roles: editing.roles, permissions: editing.directPermissions || [], department: editing.department || null, designation: editing.designation || null, managerId: editing.managerId || null }) });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) { setErr(d.error || 'Could not update user.'); return; }
     setMsg(`Updated ${editing.email}.`);
     setEditing(null);
+    await load();
+  }
+
+  async function createBulk(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setMsg(''); setIssued(null); setBulkResult(null);
+    if (!bulkText.trim()) { setErr('Paste at least one staff line.'); return; }
+    setBulkBusy(true);
+    const res = await fetch('/api/admin/users/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: bulkText }) });
+    const d = await res.json().catch(() => ({}));
+    setBulkBusy(false);
+    if (!res.ok) {
+      if (Array.isArray(d.details?.errors) && d.details.errors.length) setBulkResult({ created: [], skipped: [], failed: [], warnings: [], errors: d.details.errors });
+      setErr(d.error || 'Could not create the staff list.');
+      return;
+    }
+    setBulkResult({ created: d.created || [], skipped: d.skipped || [], failed: d.failed || [], warnings: d.warnings || [] });
+    setMsg(`Created ${(d.created || []).length} account(s)${(d.skipped || []).length ? `, ${(d.skipped || []).length} already existed` : ''}${(d.failed || []).length ? `, ${(d.failed || []).length} failed` : ''}.`);
+    setBulkText('');
     await load();
   }
 
@@ -216,9 +250,12 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
         <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
           <div>
             <h2 className="font-semibold text-lg">People &amp; access</h2>
-            <p className="text-sm text-slate-500">Create accounts with a generated temporary password, then assign the approved roles, department and any extra permissions for that person. Emails are the person’s own name (<span className="font-mono">firstname.lastname@{emailDomain}</span>) unless you type one. Passwords are stored only as bcrypt hashes.</p>
+            <p className="text-sm text-slate-500">Create accounts with a generated temporary password, then assign the approved roles, department and any extra permissions for that person. Emails are the person’s first name (<span className="font-mono">firstname@{emailDomain}</span>) unless you type one. Passwords are stored only as bcrypt hashes.</p>
           </div>
-          <button type="button" className="btn-primary text-sm" onClick={() => setShowAdd((s) => !s)}>{showAdd ? 'Close' : 'Add user'}</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary text-sm" onClick={() => { setShowBulk((s) => !s); setShowAdd(false); setBulkResult(null); setErr(''); setMsg(''); }}>{showBulk ? 'Close list' : 'Add staff from a list'}</button>
+            <button type="button" className="btn-primary text-sm" onClick={() => { setShowAdd((s) => !s); setShowBulk(false); }}>{showAdd ? 'Close' : 'Add user'}</button>
+          </div>
         </div>
 
         {superAdmin && (
@@ -240,11 +277,60 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
           </div>
         )}
 
+        {showBulk && (
+          <form onSubmit={createBulk} className="rounded-xl border border-[#e3e5dc] bg-[#fbfcf8] p-4 space-y-3 mb-4">
+            <div>
+              <div className="font-medium text-sm">Add staff from a list</div>
+              <p className="text-xs text-slate-500 mt-1">One person per line. Fields are separated by <span className="font-mono">|</span> (you can also paste rows straight from Excel/Sheets with tabs):</p>
+              <pre className="mt-2 rounded-lg bg-white border border-[#e3e5dc] p-3 text-[11px] leading-relaxed overflow-x-auto font-mono whitespace-pre">{`Full name | Designation | Department | Roles (comma separated) | Extra permissions (comma separated) | Reports to
+Manju | Receptionist | HR & Administration | Reception | - |
+Pooja Khurana | Receptionist - Front Desk & Inventory | HR & Administration | Reception | inventory.* |
+Tamanna | Study Visa Telecaller | Immigration | Employee | calls.read | Priya Loura`}</pre>
+              <p className="text-xs text-slate-500 mt-2">Only the name is required. Roles, permissions and departments are checked exactly (see the role list below). Emails become <span className="font-mono">firstname@{emailDomain}</span>; an account that already exists is skipped, never duplicated. “Reports to” takes another name from the list or any active employee. Temporary passwords are shown once after creating — copy them before closing.</p>
+            </div>
+            <textarea className="input font-mono text-xs h-44" value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder="Manju | Receptionist | HR & Administration | Reception | - |" aria-label="Staff list" spellCheck={false} />
+            <button className="btn-primary text-sm" disabled={bulkBusy}>{bulkBusy ? 'Creating accounts…' : 'Create accounts & generate temporary passwords'}</button>
+          </form>
+        )}
+
+        {bulkResult && (bulkResult.created.length > 0 || bulkResult.skipped.length > 0 || bulkResult.failed.length > 0 || (bulkResult.errors?.length || 0) > 0 || bulkResult.warnings.length > 0) && (
+          <div className="rounded-xl border-2 border-[#b45309] bg-[#fff8e6] p-4 space-y-3 mb-4" role="status">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-semibold text-[#7a3d00]">Staff list result</div>
+              <button type="button" className="btn-secondary text-xs" onClick={() => setBulkResult(null)}>Dismiss</button>
+            </div>
+            {bulkResult.created.length > 0 && (
+              <div className="overflow-x-auto rounded border border-[#e6d3a3] bg-white">
+                <table className="table">
+                  <thead><tr><th>Name</th><th>Login email</th><th>Roles</th><th>Temporary password (shown once)</th></tr></thead>
+                  <tbody>
+                    {bulkResult.created.map((c) => (
+                      <tr key={c.email}>
+                        <td className="text-sm">{c.name}</td>
+                        <td className="text-sm font-mono">{c.email}</td>
+                        <td className="text-xs">{c.roles.join(', ')}</td>
+                        <td><div className="flex items-center gap-2"><code className="rounded bg-[#fff8e6] border border-[#e6d3a3] px-2 py-1 text-xs font-mono break-all">{c.temporaryPassword}</code><CopyButton value={c.temporaryPassword} /></div></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {bulkResult.errors && bulkResult.errors.length > 0 && (
+              <ul className="text-xs text-red-700 list-disc pl-5 space-y-0.5">{bulkResult.errors.map((e, i) => <li key={i}>Line {e.line}: {e.error}</li>)}</ul>
+            )}
+            {bulkResult.skipped.length > 0 && <div className="text-xs text-slate-600">Already existed: {bulkResult.skipped.map((x) => `${x.name} (${x.email})`).join(', ')}</div>}
+            {bulkResult.failed.length > 0 && <ul className="text-xs text-red-700 list-disc pl-5 space-y-0.5">{bulkResult.failed.map((f, i) => <li key={i}>{f.name}: {f.error}</li>)}</ul>}
+            {bulkResult.warnings.length > 0 && <ul className="text-xs text-amber-800 list-disc pl-5 space-y-0.5">{bulkResult.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+            <p className="text-[11px] text-[#7a3d00]">Copy every temporary password now — they are not stored in readable form. Each person sets their own password at first sign-in.</p>
+          </div>
+        )}
+
         {showAdd && (
           <form onSubmit={createUser} className="rounded-xl border border-[#e3e5dc] bg-[#fbfcf8] p-4 space-y-3 mb-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input className="input" placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-              <input className="input" type="email" placeholder={`Email (leave blank → firstname.lastname@${emailDomain})`} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="off" />
+              <input className="input" type="email" placeholder={`Email (leave blank → firstname@${emailDomain})`} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} autoComplete="off" />
               <select className="input" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })}>
                 <option value="">Department (optional)</option>
                 {departments.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -311,7 +397,16 @@ export function UserAdmin({ currentUserId, superAdmin = false }: { currentUserId
                 {departments.map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
               <input className="input" placeholder="Designation" value={editing.designation || ''} onChange={(e) => setEditing({ ...editing, designation: e.target.value })} aria-label="Designation" />
+              <select className="input" value={editing.managerId || ''} onChange={(e) => setEditing({ ...editing, managerId: e.target.value || null })} aria-label="Reports to">
+                <option value="">Reports to: nobody</option>
+                {employees.filter((emp) => emp.id !== editing.employeeId).map((emp) => (
+                  <option key={emp.id} value={emp.id}>{emp.name}{emp.designation ? ` — ${emp.designation}` : ''}{emp.department ? ` (${emp.department})` : ''}</option>
+                ))}
+              </select>
             </div>
+            <p className="text-[11px] text-slate-500 -mt-1">
+              <span className="font-medium">Reports to</span> sets the person’s manager. A Team Leader sees their own leads, the people who report to them, and (if a department is set) everyone in that department — so leave the department empty for a leader who should only see their own team.
+            </p>
             <div>
               <div className="text-xs font-medium text-slate-600 mb-2">Roles</div>
               {roleChecklist(editing.roles, (name) => setEditing({ ...editing, roles: toggle(editing.roles, name) }))}

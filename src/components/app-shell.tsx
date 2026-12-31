@@ -34,6 +34,7 @@ const nav: NavItem[] = [
   { href: '/foundation', label: 'Foundation', short: 'FND', need: ['foundation.*'] },
   { href: '/hrms', label: 'HRMS', short: 'HR', need: ['hrms.*'], anyRole: ['Team Leader', 'Operations Manager', 'HR Manager'] },
   { href: '/finance', label: 'Finance', short: 'FIN', need: ['finance.*'] },
+  { href: '/inventory', label: 'Inventory', short: 'INV', need: ['inventory.*'] },
   { href: '/documents', label: 'Documents', short: 'DOC', need: ['documents.*'] },
   { href: '/legal', label: 'Legal', short: 'LEG', need: ['legal.*', 'admin.*'] },
   { href: '/audit', label: 'Audit Explorer', short: 'AUD', need: ['settings.*', 'admin.*'], anyRole: ['HR Manager'] },

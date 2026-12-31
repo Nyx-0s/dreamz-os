@@ -11,8 +11,12 @@
  * Requires the Google Sheet to be shared as "Anyone with the link → Viewer" (no Google account
  * or API key needed). The fetch address is always built from docs.google.com + the stored id.
  */
+import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { auditLog } from './audit';
+import {
+  fetchGoogleSheetColors, sameColors, type CellColors, type ColorFetchResult,
+} from './google-sheet-colors';
 import {
   parseSpreadsheet, LeadSheetError, MAX_LINKED_SHEET_BYTES, MAX_LINKED_SHEET_ROWS,
 } from './xlsx';
@@ -49,6 +53,12 @@ export type LinkedSheetSyncSummary = {
   leadsCreated: number;
   columns: string[];
   lastSyncedAt: string;
+  /** Cell colours read from the Google Sheet on this sync ("not_configured" until a Google credential is added). */
+  colors: 'ok' | 'not_configured' | 'error';
+  /** Stored rows whose cell colours changed on this sync. */
+  colorsUpdated: number;
+  /** Why reading colours failed (shown in the sheet viewer); null when it worked. */
+  colorsError: string | null;
 };
 
 function friendly(message: string): string {
@@ -210,6 +220,29 @@ async function runSync(sheetId: string, opts: SyncOptions): Promise<LinkedSheetS
     row,
     lead: mapRowToLead(row, columnMap, { defaultVertical }),
   }));
+  const totalDataRows = startIndex + parsed.rows.length;
+
+  // Cell colours come from a separate Google API call (the CSV export has values only). A failure here
+  // never blocks the value sync: rows keep their last known colours and the reason is shown in the viewer.
+  let colorResult: ColorFetchResult;
+  try {
+    colorResult = await fetchGoogleSheetColors(ref, {
+      columns, lastRow: totalDataRows + 6, fetchImpl: opts.fetchImpl || fetch,
+    });
+  } catch {
+    colorResult = { status: 'error', message: 'Could not read cell colours from the Google Sheet. Press Sync now again in a moment.' };
+  }
+  let colorFormats: (CellColors | null)[] | null = null;
+  if (colorResult.status === 'ok') {
+    if (colorResult.formats.length !== totalDataRows) {
+      colorResult = {
+        status: 'error',
+        message: 'The colours in the Google Sheet could not be lined up with the rows (the sheet may have changed mid-sync). Press Sync now again.',
+      };
+    } else {
+      colorFormats = colorResult.formats;
+    }
+  }
 
   // Reuse people already in the CRM (same normalised phone or email) with one lookup for the whole batch.
   const phones = Array.from(new Set(mapped.map((m) => m.lead.phone).filter(Boolean)));
@@ -328,12 +361,39 @@ async function runSync(sheetId: string, opts: SyncOptions): Promise<LinkedSheetS
     }
   }
 
+  // Second pass: copy the sheet's cell colours onto every stored row whose colours differ.
+  // Existing rows outside this sync's window are refreshed too, so a colour change anywhere shows up.
+  let colorsUpdated = 0;
+  if (colorFormats) {
+    const colorRows = await prisma.leadSheetRow.findMany({
+      where: { sheetId },
+      select: { id: true, rowIndex: true, format: true },
+    });
+    for (const r of colorRows) {
+      if (r.rowIndex < 0 || r.rowIndex >= colorFormats.length) continue;
+      const fmt = colorFormats[r.rowIndex] ?? null;
+      if (sameColors(r.format, fmt)) continue;
+      try {
+        await prisma.leadSheetRow.update({ where: { id: r.id }, data: { format: fmt ?? Prisma.DbNull } });
+        colorsUpdated++;
+      } catch (colorError) {
+        console.error('lead sheet sync colour update failed', r.rowIndex, colorError);
+      }
+    }
+  }
+
   const now = new Date();
-  const rowCount = startIndex + parsed.rows.length;
+  const rowCount = totalDataRows;
   const leadsCreated = await prisma.leadSheetRow.count({ where: { sheetId, leadId: { not: null } } });
+  const colorsError = colorResult.status === 'error' ? colorResult.message.slice(0, 300) : null;
   await prisma.leadSheet.update({
     where: { id: sheetId },
-    data: { columns, rowCount, leadsCreated, lastSyncedAt: now, lastSyncAttemptAt: startedAt, lastSyncError: null },
+    data: {
+      columns, rowCount, leadsCreated, lastSyncedAt: now, lastSyncAttemptAt: startedAt, lastSyncError: null,
+      ...(colorResult.status === 'not_configured'
+        ? {} // no colour credential yet: leave any previous colour state untouched
+        : { colorsSyncedAt: colorResult.status === 'ok' ? now : undefined, colorsError }),
+    },
   });
 
   if (added > 0 || updated > 0 || headerChanged) {
@@ -350,5 +410,6 @@ async function runSync(sheetId: string, opts: SyncOptions): Promise<LinkedSheetS
   return {
     sheetId, added, updated, unchanged, skipped, failed,
     rowCount, leadsCreated, columns, lastSyncedAt: now.toISOString(),
+    colors: colorResult.status, colorsUpdated, colorsError,
   };
 }

@@ -3,16 +3,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 type UserOpt = { id: string; name: string; email: string; roles: string[]; department?: string | null; designation?: string | null };
+type CellColors = { bg?: Record<string, string>; fg?: Record<string, string> };
 type LinkFields = {
   sourceType?: string | null; sourceUrl?: string | null;
   lastSyncedAt?: string | null; lastSyncAttemptAt?: string | null; lastSyncError?: string | null;
+  colorsSyncedAt?: string | null; colorsError?: string | null; colorsConfigured?: boolean;
 };
 type SheetItem = {
   id: string; name: string; fileName?: string | null; columns: string[]; rowCount: number; leadsCreated: number;
   createdAt: string; uploadedBy?: { id: string; name: string } | null; grantedUserIds: string[];
 } & LinkFields;
 type SheetRowItem = {
-  id: string; rowIndex: number; data: Record<string, string>; leadId?: string | null;
+  id: string; rowIndex: number; data: Record<string, string>; format?: CellColors | null; leadId?: string | null;
   lead: { id: string; status: string; vertical: string; archived: boolean; owner?: { id: string; name: string } | null } | null;
 };
 type SheetDetail = {
@@ -155,7 +157,12 @@ export function LeadSheets() {
     }
     const sum = data.summary || {};
     if (!silent) {
-      setNotice(`Google Sheet checked — ${plural(sum.added || 0, 'new lead')} added, ${sum.updated || 0} row${sum.updated === 1 ? '' : 's'} updated, ${sum.unchanged || 0} unchanged.`);
+      const colourNote = sum.colors === 'ok'
+        ? ` Cell colours refreshed${sum.colorsUpdated ? ` on ${plural(sum.colorsUpdated, 'row')}` : ''}.`
+        : sum.colors === 'error'
+          ? ' Cell colours could not be read from Google — values are up to date and the last known colours are kept.'
+          : ' Cell colours are not configured yet.';
+      setNotice(`Google Sheet checked — ${plural(sum.added || 0, 'new lead')} added, ${sum.updated || 0} row${sum.updated === 1 ? '' : 's'} updated, ${sum.unchanged || 0} unchanged.${colourNote}`);
     }
     await loadSheets({ autoSync: false });
     const cur = openRef.current;
@@ -469,6 +476,17 @@ export function LeadSheets() {
                   {detail.sheet.sourceType === 'GOOGLE_SHEET' && detail.sheet.lastSyncError && (
                     <div className="text-xs text-red-600 mt-1">Last check failed: {detail.sheet.lastSyncError}</div>
                   )}
+                  {detail.sheet.sourceType === 'GOOGLE_SHEET' && (
+                    detail.sheet.colorsError ? (
+                      <div className="text-xs text-amber-700 mt-1">Cell colours: {detail.sheet.colorsError}</div>
+                    ) : detail.sheet.colorsSyncedAt ? (
+                      <div className="text-xs text-slate-500 mt-1">Cell colours from the Google Sheet updated {timeAgo(detail.sheet.colorsSyncedAt)} — the colours people set in the sheet show on each cell below.</div>
+                    ) : detail.sheet.colorsConfigured ? (
+                      <div className="text-xs text-slate-500 mt-1">Cell colours will be copied from the Google Sheet on the next sync.</div>
+                    ) : (
+                      <div className="text-xs text-slate-500 mt-1">Cell colours are not configured yet — values sync normally; colours from the Google Sheet will show here once a Google Sheets API key is added on the server.</div>
+                    )
+                  )}
                   {detail.sheet.access && detail.sheet.access.length > 0 && (
                     <div className="text-xs text-slate-500 mt-1">Access: {detail.sheet.access.map((a) => a.name).join(', ')}</div>
                   )}
@@ -500,9 +518,16 @@ export function LeadSheets() {
                         <td className="text-xs text-slate-400 align-top">{r.rowIndex + 2}</td>
                         {detail.sheet.columns.map((c) => {
                           const v = String(r.data?.[c] ?? '');
+                          const hex = (x?: string) => (x && /^#[0-9a-fA-F]{6}$/.test(x) ? x : undefined);
+                          const bg = hex(r.format?.bg?.[c]);
+                          const fg = hex(r.format?.fg?.[c]);
                           return (
-                            <td key={c} className="align-top text-sm max-w-[280px] break-words whitespace-pre-wrap">
-                              {v || <span className="text-slate-300">—</span>}
+                            <td
+                              key={c}
+                              style={{ ...(bg ? { backgroundColor: bg } : {}), ...(fg ? { color: fg } : {}) }}
+                              className="align-top text-sm max-w-[280px] break-words whitespace-pre-wrap"
+                            >
+                              {v || <span style={bg ? { color: '#94a3b8' } : undefined} className={bg ? '' : 'text-slate-300'}>—</span>}
                             </td>
                           );
                         })}

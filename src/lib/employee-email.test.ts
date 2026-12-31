@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  STAFF_EMAIL_DOMAIN,
+  staffEmailFromName,
+  uniqueStaffEmail,
   EMPLOYEE_EMAIL_DOMAIN,
   nameToEmailLocalPart,
   employeeEmailFromName,
@@ -47,5 +50,32 @@ describe('employee email policy — firstname.lastname@dreams.local', () => {
     expect(isNameBasedEmployeeEmail('priya.sharma@gmail.com')).toBe(false);
     // Role mailboxes such as hr@dreams.local have the same shape as a one-word name; the rename script
     // (scripts/rename-employee-emails.ts) keeps the role-mailbox list and converts those accounts.
+  });
+});
+
+
+describe('staff email policy — first name @ dreamz.local (Settings → People & access)', () => {
+  it('uses only the first name at dreamz.local', () => {
+    expect(STAFF_EMAIL_DOMAIN).toBe('dreamz.local');
+    expect(staffEmailFromName('Pooja Khurana')).toBe('pooja@dreamz.local');
+    expect(staffEmailFromName('Anshika Rana')).toBe('anshika@dreamz.local');
+    expect(staffEmailFromName('Manju')).toBe('manju@dreamz.local');
+    expect(staffEmailFromName('  Ekta   Malik ')).toBe('ekta@dreamz.local');
+    expect(staffEmailFromName('Vikram Singh')).toBe('vikram@dreamz.local');
+  });
+
+  it('returns empty when the name has no usable letters', () => {
+    expect(staffEmailFromName('   ')).toBe('');
+    expect(staffEmailFromName('---')).toBe('');
+  });
+
+  it('adds 2, 3 … when the first-name address is taken', async () => {
+    const taken = new Set(['priya@dreamz.local', 'priya2@dreamz.local']);
+    expect(await uniqueStaffEmail('Priya Loura', (e) => taken.has(e))).toBe('priya3@dreamz.local');
+    expect(await uniqueStaffEmail('Simar Charla', (e) => taken.has(e))).toBe('simar@dreamz.local');
+  });
+
+  it('leaves the legacy firstname.lastname@dreams.local helpers unchanged', () => {
+    expect(employeeEmailFromName('Priya Sharma')).toBe('priya.sharma@dreams.local');
   });
 });

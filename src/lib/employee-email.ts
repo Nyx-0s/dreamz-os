@@ -42,6 +42,33 @@ export async function uniqueEmployeeEmail(
   return candidate;
 }
 
+/**
+ * New-staff email policy (owner request, 2026-12-31): first name only at the Dreamz Power domain —
+ * `"Pooja Khurana"` -> `"pooja@dreamz.local"`, `"Manju"` -> `"manju@dreamz.local"`.
+ * Used for accounts created from Settings → People & access (single or bulk). Existing accounts and
+ * the older firstname.lastname@dreams.local helpers above are left untouched so no login changes.
+ */
+export const STAFF_EMAIL_DOMAIN = 'dreamz.local';
+
+/** "Pooja Khurana" -> "pooja@dreamz.local" (first name only). Returns '' when the name has no usable letters/digits. */
+export function staffEmailFromName(fullName: string, domain: string = STAFF_EMAIL_DOMAIN): string {
+  const first = nameToEmailLocalPart(fullName).split('.')[0] || '';
+  return first ? `${first}@${domain}` : '';
+}
+
+/** First free first-name address: `pooja@dreamz.local`, then `pooja2@`, `pooja3@` … when the name is already taken. */
+export async function uniqueStaffEmail(
+  fullName: string,
+  isTaken: (email: string) => Promise<boolean> | boolean,
+  domain: string = STAFF_EMAIL_DOMAIN,
+): Promise<string> {
+  const first = nameToEmailLocalPart(fullName).split('.')[0] || '';
+  if (!first) throw new Error('A name with at least one letter or digit is required to build an employee email.');
+  let candidate = `${first}@${domain}`;
+  for (let n = 2; await isTaken(candidate); n++) candidate = `${first}${n}@${domain}`;
+  return candidate;
+}
+
 /** True when the address follows the firstname.lastname@dreams.local policy. */
 export function isNameBasedEmployeeEmail(email: string, domain: string = EMPLOYEE_EMAIL_DOMAIN): boolean {
   const e = String(email || '').trim().toLowerCase();

@@ -124,6 +124,8 @@ model User {
   leadSheetsUploaded      LeadSheet[]             @relation("LeadSheetUploader")
   leadSheetGrants         LeadSheetAccess[]       @relation("LeadSheetAccessUser")
   leadSheetGrantsGiven    LeadSheetAccess[]       @relation("LeadSheetAccessGrantedBy")
+  inventoryItemsCreated   InventoryItem[]         @relation("InventoryItemCreatedBy")
+  inventoryMovesCreated   InventoryMovement[]     @relation("InventoryMovementCreatedBy")
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   deletedAt               DateTime?
@@ -867,6 +869,7 @@ model Employee {
   performanceReviews PerformanceReview[] @relation("ReviewEmployee")
   devices            EmployeeDevice[]
   callLogs           CallLog[]
+  inventoryIssued    InventoryMovement[] @relation("InventoryIssuedTo")
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?
@@ -1447,6 +1450,9 @@ model LeadSheet {
   lastSyncedAt        DateTime? // last successful sync with Google
   lastSyncAttemptAt   DateTime? // last sync attempt (success or failure) — throttles auto-sync
   lastSyncError       String? // last sync failure message, cleared on success
+  // Cell colours extracted from the linked Google Sheet (requires a Google Sheets API key or the Google OAuth credentials).
+  colorsSyncedAt      DateTime? // last time cell colours were read from Google
+  colorsError         String? // last colour read failure, cleared on success
   uploadedById String?
   uploadedBy   User?             @relation("LeadSheetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
   createdAt    DateTime          @default(now())
@@ -1464,6 +1470,8 @@ model LeadSheetRow {
   sheet     LeadSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
   rowIndex  Int
   data      Json // { "<column header>": "<value>" }
+  // Cell colours copied from the Google Sheet: { bg: { "<column header>": "#rrggbb" }, fg: { ... } }
+  format    Json?
   leadId    String?   @unique
   lead      Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
   createdAt DateTime  @default(now())
@@ -1484,4 +1492,50 @@ model LeadSheetAccess {
 
   @@unique([sheetId, userId])
   @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Inventory (day-to-day office, pantry, cleaning and IT/digital stock)
+// ---------------------------------------------------------------------------
+
+model InventoryItem {
+  id           String              @id @default(uuid())
+  name         String
+  category     String              // STATIONERY | PANTRY | CLEANING | IT | ELECTRICAL | FURNITURE | OTHER
+  kind         String              @default("CONSUMABLE") // CONSUMABLE (daily use) | ASSET (tracked equipment)
+  unit         String              @default("pcs")
+  quantity     Int                 @default(0)
+  minQuantity  Int                 @default(0)
+  location     String?
+  serialNumber String?
+  notes        String?
+  isActive     Boolean             @default(true)
+  createdById  String?
+  createdBy    User?               @relation("InventoryItemCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  movements    InventoryMovement[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([category, isActive])
+  @@index([name])
+}
+
+/// One stock change on an item: IN (received), OUT (issued / used) or ADJUST (physical count correction).
+model InventoryMovement {
+  id           String        @id @default(uuid())
+  itemId       String
+  item         InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  type         String        // IN | OUT | ADJUST
+  quantity     Int           // units moved (for ADJUST: the size of the correction)
+  balanceAfter Int
+  issuedToId   String?
+  issuedTo     Employee?     @relation("InventoryIssuedTo", fields: [issuedToId], references: [id], onDelete: SetNull)
+  issuedToName String?
+  note         String?
+  createdById  String?
+  createdBy    User?         @relation("InventoryMovementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
+
+  @@index([itemId, createdAt])
+  @@index([createdAt])
 }

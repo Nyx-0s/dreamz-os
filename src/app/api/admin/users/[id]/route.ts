@@ -15,6 +15,8 @@ const patchSchema = z.object({
   permissions: z.array(z.string().min(1)).optional(),
   department: z.string().nullable().optional(),
   designation: z.string().max(120).nullable().optional(),
+  // Reports-to: the Employee id of this person's manager (null clears it). Used for Team Leader scope.
+  managerId: z.string().nullable().optional(),
 });
 
 /** Admin: update a user's name, status, role assignments, direct permissions and department. Everything is validated on the server. */
@@ -62,6 +64,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (cannotAssign.length) return bad(`Only a Super Admin can assign the role: ${cannotAssign.join(', ')}`, 403);
     }
 
+    // Reports-to (manager) — validated so a reporting loop or a self-report is impossible.
+    let managerEmployeeId: string | null | undefined = undefined;
+    if (d.managerId !== undefined) {
+      if (d.managerId === null || d.managerId === '') {
+        managerEmployeeId = null;
+      } else {
+        if (!target.employee) return bad('This user has no employee record, so a manager cannot be set.', 400);
+        if (d.managerId === target.employee.id) return bad('A person cannot be their own manager.', 400);
+        const manager = await prisma.employee.findFirst({ where: { id: d.managerId, deletedAt: null }, select: { id: true, managerId: true } });
+        if (!manager) return bad('Manager not found', 400);
+        let cursor: string | null = manager.managerId;
+        for (let hops = 0; cursor && hops < 25; hops++) {
+          if (cursor === target.employee.id) return bad('That would create a reporting loop.', 400);
+          const next = await prisma.employee.findUnique({ where: { id: cursor }, select: { managerId: true } });
+          cursor = next?.managerId ?? null;
+        }
+        managerEmployeeId = d.managerId;
+      }
+    }
+
     let permissionRecords: { id: string; key: string }[] | null = null;
     if (d.permissions) {
       const keys = Array.from(new Set(d.permissions.map((k) => k.trim()).filter(Boolean)));
@@ -95,9 +117,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           permissions: { include: { permission: { select: { key: true } } } },
         },
       });
-      if (d.department !== undefined || d.designation !== undefined) {
+      if (d.department !== undefined || d.designation !== undefined || managerEmployeeId !== undefined) {
         if (target.employee) {
-          await tx.employee.update({ where: { id: target.employee.id }, data: { department: d.department ?? target.employee.department, designation: d.designation ?? target.employee.designation } });
+          await tx.employee.update({
+            where: { id: target.employee.id },
+            data: {
+              department: d.department ?? target.employee.department,
+              designation: d.designation ?? target.employee.designation,
+              ...(managerEmployeeId !== undefined ? { managerId: managerEmployeeId } : {}),
+            },
+          });
         } else if (d.department) {
           const parts = target.name.trim().split(/\s+/);
           await tx.employee.create({ data: { userId: target.id, firstName: parts[0], lastName: parts.slice(1).join(' ') || undefined, email: target.email, department: d.department, designation: d.designation || null, status: 'ACTIVE' } });
@@ -110,8 +139,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     await auditLog({
       actorId: actor.id, action: 'UPDATE_USER_ACCESS', entityType: 'User', entityId: target.id,
       summary: `Updated user ${target.email}${permissionRecords ? ` (direct permissions: ${directAfter.join(', ') || 'none'})` : ''}`,
-      before: { roles: targetRoleNames, status: target.status, name: target.name, department: target.employee?.department || null, permissions: directBefore },
-      after: { roles: d.roles ?? undefined, status: d.status, name: d.name, department: d.department ?? undefined, permissions: permissionRecords ? directAfter : undefined },
+      before: { roles: targetRoleNames, status: target.status, name: target.name, department: target.employee?.department || null, managerId: target.employee?.managerId || null, permissions: directBefore },
+      after: { roles: d.roles ?? undefined, status: d.status, name: d.name, department: d.department ?? undefined, managerId: managerEmployeeId, permissions: permissionRecords ? directAfter : undefined },
     });
     return ok({ user: { ...updated, roles: (updated.roles || []).map((r) => r.role.name), directPermissions: directAfter } });
   } catch (e) { return handleApiError(e); }

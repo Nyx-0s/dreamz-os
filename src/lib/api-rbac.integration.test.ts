@@ -820,18 +820,28 @@ describe('API RBAC/IDOR integration (real DB)', () => {
     await prisma.user.deleteMany({ where: { id: { in: [saUser.id, staff.id] } } });
   });
 
-  it('new users get a name-based firstname.lastname@dreams.local email when no email is typed (DB-backed)', async () => { if (!dbAvailable) return;
+  it('new users get a firstname@dreamz.local staff email when no email is typed (DB-backed)', async () => { if (!dbAvailable) return;
     sessionState.user = makeUser({ id: owner.id, roles: ['Super Admin'], permissions: ['*'] });
     const { POST } = await import('../app/api/admin/users/route');
     const res = await POST(new Request('http://localhost/api/admin/users', { method:'POST', body: JSON.stringify({ name: 'Meera Nair', roles: ['Employee'] }) }) as any);
-    expect(res.status).toBe(201);
     const body = await res.json();
-    expect(body.user.email).toBe('meera.nair@dreams.local');
-    expect(body.temporaryPassword).toBeTruthy();
-    const created = await prisma.user.findUnique({ where: { id: body.user.id }, include: { employee: true } });
-    expect(created?.employee?.email).toBe('meera.nair@dreams.local');
-    if (created?.employee) await prisma.employee.delete({ where: { id: created.employee.id } });
-    await prisma.user.delete({ where: { id: body.user.id } });
+    let created: { id: string; email: string | null; employee: { id: string; email: string | null } | null } | null = null;
+    try {
+      expect(res.status).toBe(201);
+      // First name only at dreamz.local; a different person with the same first name gets a number (meera2@…).
+      expect(body.user.email).toMatch(/^meera\d*@dreamz\.local$/);
+      expect(body.temporaryPassword).toBeTruthy();
+      created = await prisma.user.findUnique({ where: { id: body.user.id }, include: { employee: true } });
+      expect(created?.email).toBe(body.user.email);
+      expect(created?.employee?.email).toBe(body.user.email);
+    } finally {
+      // Always clean up, even when an assertion above fails, so no stray test user is left behind.
+      if (body.user?.id) {
+        const emp = created?.employee || await prisma.employee.findFirst({ where: { userId: body.user.id }, select: { id: true } });
+        if (emp) await prisma.employee.delete({ where: { id: emp.id } }).catch(() => null);
+        await prisma.user.delete({ where: { id: body.user.id } }).catch(() => null);
+      }
+    }
   });
 
   it('MD/CEO can assign a task to anyone and link it to any lead; an employee cannot assign to someone else (DB-backed)', async () => { if (!dbAvailable) return;

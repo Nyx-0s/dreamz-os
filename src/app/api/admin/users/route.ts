@@ -8,13 +8,13 @@ import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { generateTemporaryPassword } from '@/lib/password';
 import { DEPARTMENTS, APPROVED_ROLES } from '@/lib/org';
-import { employeeEmailFromName, uniqueEmployeeEmail, EMPLOYEE_EMAIL_DOMAIN } from '@/lib/employee-email';
+import { staffEmailFromName, uniqueStaffEmail, STAFF_EMAIL_DOMAIN } from '@/lib/employee-email';
 
 export const dynamic = 'force-dynamic';
 
 const createSchema = z.object({
   name: z.string().min(2).max(120),
-  // Optional: when left blank the address is derived from the person's name (firstname.lastname@dreams.local).
+  // Optional: when left blank the address is derived from the person's first name (firstname@dreamz.local).
   email: z.union([z.string().email(), z.literal('')]).optional(),
   roles: z.array(z.string().min(1)).min(1),
   department: z.string().optional(),
@@ -27,7 +27,7 @@ export async function GET() {
   try {
     const actor = await requireAdminRole();
     await auditLog({ actorId: actor.id, action: 'READ', entityType: 'UserAdmin', entityId: 'directory', summary: 'Listed users for admin' });
-    const [users, catalog] = await Promise.all([
+    const [users, catalog, employees] = await Promise.all([
       prisma.user.findMany({
         where: { deletedAt: null },
         select: {
@@ -35,11 +35,18 @@ export async function GET() {
           orgUnit: { select: { id: true, name: true } },
           roles: { include: { role: { select: { name: true } } } },
           permissions: { include: { permission: { select: { key: true } } } },
-          employee: { select: { id: true, department: true, designation: true, employeeCode: true } },
+          employee: { select: { id: true, department: true, designation: true, employeeCode: true, managerId: true, manager: { select: { firstName: true, lastName: true } } } },
         },
         orderBy: { createdAt: 'asc' },
       }),
       prisma.permission.findMany({ select: { key: true, description: true }, orderBy: { key: 'asc' } }),
+      // Active employees for the "Reports to" picker in the access editor (name only, no secrets).
+      prisma.employee.findMany({
+        where: { deletedAt: null, status: 'ACTIVE' },
+        select: { id: true, firstName: true, lastName: true, department: true, designation: true, userId: true },
+        orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+        take: 500,
+      }),
     ]);
     return ok({
       users: users.map((u) => ({
@@ -51,11 +58,17 @@ export async function GET() {
         department: u.employee?.department || u.orgUnit?.name || null,
         designation: u.employee?.designation || null,
         employeeId: u.employee?.id || null,
+        managerId: u.employee?.managerId || null,
+        managerName: u.employee?.manager ? [u.employee.manager.firstName, u.employee.manager.lastName].filter(Boolean).join(' ') : null,
+      })),
+      employees: employees.map((e) => ({
+        id: e.id, name: [e.firstName, e.lastName].filter(Boolean).join(' '), department: e.department || null,
+        designation: e.designation || null, userId: e.userId || null,
       })),
       roles: APPROVED_ROLES,
       departments: DEPARTMENTS,
       permissionCatalog: catalog,
-      emailDomain: EMPLOYEE_EMAIL_DOMAIN,
+      emailDomain: STAFF_EMAIL_DOMAIN,
     });
   } catch (e) { return handleApiError(e); }
 }
@@ -90,9 +103,9 @@ export async function POST(req: NextRequest) {
     if (typed) {
       email = typed;
     } else {
-      const derived = employeeEmailFromName(fullName);
+      const derived = staffEmailFromName(fullName);
       if (!derived) return bad('The name needs at least one letter or digit to build an email address', 400);
-      email = await uniqueEmployeeEmail(fullName, async (candidate) => !!(await prisma.user.findUnique({ where: { email: candidate }, select: { id: true } })));
+      email = await uniqueStaffEmail(fullName, async (candidate) => !!(await prisma.user.findUnique({ where: { email: candidate }, select: { id: true } })));
     }
 
     const existing = await prisma.user.findUnique({ where: { email } });

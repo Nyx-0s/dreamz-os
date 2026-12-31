@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, isSuperAdmin, hasPermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
+import { isSheetColorConfigured } from '@/lib/google-sheet-colors';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       where: { sheetId: sheet.id },
       orderBy: { rowIndex: 'asc' },
       select: {
-        id: true, rowIndex: true, data: true, leadId: true,
+        id: true, rowIndex: true, data: true, format: true, leadId: true,
         lead: { select: { id: true, status: true, vertical: true, deletedAt: true, owner: { select: { id: true, name: true } } } },
       },
     });
@@ -59,11 +60,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         rowCount: sheet.rowCount, leadsCreated: sheet.leadsCreated, createdAt: sheet.createdAt, uploadedBy: sheet.uploadedBy,
         sourceType: sheet.sourceType, sourceUrl: sheet.sourceUrl,
         lastSyncedAt: sheet.lastSyncedAt, lastSyncAttemptAt: sheet.lastSyncAttemptAt, lastSyncError: sheet.lastSyncError,
+        colorsSyncedAt: sheet.colorsSyncedAt, colorsError: sheet.colorsError, colorsConfigured: isSheetColorConfigured(),
         // Who else has access is only shown to the Super Admin (who manages grants).
         access: admin ? sheet.access.map((a) => a.user) : undefined,
       },
       rows: paged.map((r) => ({
-        id: r.id, rowIndex: r.rowIndex, data: r.data, leadId: r.leadId,
+        id: r.id, rowIndex: r.rowIndex, data: r.data, format: r.format ?? null, leadId: r.leadId,
         lead: r.lead ? { id: r.lead.id, status: r.lead.status, vertical: r.lead.vertical, archived: !!r.lead.deletedAt, owner: r.lead.owner } : null,
       })),
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },

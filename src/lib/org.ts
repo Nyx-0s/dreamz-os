@@ -60,10 +60,10 @@ export const HR_ADMIN_ROLES: string[] = ['Super Admin', 'MD', 'CEO', 'HR Manager
 export const ROLE_PERMISSIONS: Record<ApprovedRole, string[]> = {
   'Super Admin': ['*'],
   // MD / CEO run the business but do NOT have user-administration (god mode); only Super Admin has it.
-  MD: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'legal.*'],
-  CEO: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'legal.*'],
+  MD: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'legal.*', 'inventory.*'],
+  CEO: ['reports.*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'finance.*', 'hrms.*', 'documents.*', 'calls.*', 'settings.*', 'legal.*', 'inventory.*'],
   'HR Manager': ['hrms.*', 'documents.*', 'reports.*', 'calls.*'],
-  'Operations Manager': ['crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'documents.*', 'reports.*', 'calls.*'],
+  'Operations Manager': ['crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*', 'documents.*', 'reports.*', 'calls.*', 'inventory.*'],
   // hrms.* is scoped to the leader's own team/department by scopedEmployeeIds()/canManageEmployee(); payroll approval is separately gated to MD/CEO.
   'Team Leader': ['crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'documents.*', 'reports.*', 'calls.read', 'hrms.*', 'legal.*'],
   // Standard employee: create leads, own tasks, self attendance only.
@@ -77,7 +77,7 @@ export const ROLE_PERMISSIONS: Record<ApprovedRole, string[]> = {
 
 export const ALL_PERMISSION_KEYS = [
   '*', 'crm.*', 'pipelines.*', 'immigration.*', 'academy.*', 'mbbs.*', 'education.*', 'infra.*', 'foundation.*',
-  'hrms.*', 'finance.*', 'documents.*', 'reports.*', 'settings.*', 'admin.*', 'calls.*', 'calls.read', 'calls.manage', 'legal.*',
+  'hrms.*', 'finance.*', 'documents.*', 'reports.*', 'settings.*', 'admin.*', 'calls.*', 'calls.read', 'calls.manage', 'legal.*', 'inventory.*',
 ] as const;
 
 export function isApprovedRole(role: string): role is ApprovedRole {

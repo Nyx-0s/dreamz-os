@@ -23,7 +23,7 @@ async function main() {
     MD: 'Managing Director — finance approver, org-wide visibility',
     CEO: 'Chief Executive Officer — finance approver, org-wide visibility',
     'HR Manager': 'HR administration across all employees',
-    'Operations Manager': 'Operations lead for CRM and delivery verticals',
+    'Operations Manager': 'Operations lead for CRM and delivery verticals, plus inventory',
     'Team Leader': 'Leads a team: team-scoped CRM, immigration, academy, legal, attendance and leave; assigns tasks to the team',
     Employee: 'Standard employee: own tasks, create leads and attendance only',
     'Finance Manager': 'Records finances; final approval stays with MD/CEO',

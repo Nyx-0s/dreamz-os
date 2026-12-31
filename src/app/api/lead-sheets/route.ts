@@ -8,6 +8,7 @@ import { parseSpreadsheet, LeadSheetError } from '@/lib/xlsx';
 import {
   mapColumns, mapRowToLead, LEAD_SHEET_SOURCE_NAME, LEAD_SHEET_VERTICALS, LEAD_SHEET_VERTICAL_AUTO,
 } from '@/lib/lead-sheets';
+import { isSheetColorConfigured } from '@/lib/google-sheet-colors';
 
 export const dynamic = 'force-dynamic';
 // Importing a full sheet (up to 2000 rows) creates person + lead + row records one by one.
@@ -16,6 +17,7 @@ export const maxDuration = 60;
 /** Google Sheet link details shared by every sheet in the list (linked sheets only). */
 function linkFields(s: {
   sourceType: string; sourceUrl: string | null; lastSyncedAt: Date | null; lastSyncAttemptAt: Date | null; lastSyncError: string | null;
+  colorsSyncedAt: Date | null; colorsError: string | null;
 }) {
   return {
     sourceType: s.sourceType,
@@ -23,6 +25,10 @@ function linkFields(s: {
     lastSyncedAt: s.lastSyncedAt,
     lastSyncAttemptAt: s.lastSyncAttemptAt,
     lastSyncError: s.lastSyncError,
+    colorsSyncedAt: s.colorsSyncedAt,
+    colorsError: s.colorsError,
+    // Whether the server has a Google credential for reading cell colours (the key itself is never sent).
+    colorsConfigured: isSheetColorConfigured(),
   };
 }
 
