@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { SelfAttendance } from '@/components/self-attendance';
+import { TeamAttendanceNow } from '@/components/team-attendance-now';
 
 type Task = { id:string; title:string; status:string; priority?:string; dueAt?:string; leadId?:string; caseId?:string; assignee?:{ name?:string } };
 type Lead = { id:string; status:string; vertical:string; nextFollowUpAt?:string; person?:{firstName?:string; lastName?:string} };
@@ -78,6 +79,9 @@ export default function WorkspacePage() {
       {loading && <div className="text-sm text-slate-500">Loading workspace...</div>}
 
       {!exec && <SelfAttendance compact />}
+
+      {/* Everyone (including MD/CEO) sees who is in the office right now. */}
+      <TeamAttendanceNow />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[{label:'My open tasks', value: tasks.filter(t=>!['DONE','CANCELLED'].includes(t.status)).length}, {label:'Overdue tasks', value: overdueTasks.length}, {label:"Today's follow-ups", value: todayFollowUps.length}, {label:'Unread notifications', value: notifications.filter((n:any)=>['PENDING','SENT'].includes(n.status)).length}].map(c=> (

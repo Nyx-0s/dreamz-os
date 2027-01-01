@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { BulkAttendanceGrid } from '@/components/bulk-attendance';
+import { TeamAttendanceNow } from '@/components/team-attendance-now';
 import { formatMinutes, formatOfficeTime } from '@/lib/attendance-policy';
 
 const HR_ADMIN = ['Super Admin', 'MD', 'CEO', 'HR Manager'];
@@ -127,6 +128,8 @@ export default function HrmsPage() {
       <div><h1 className="text-2xl font-bold">HRMS</h1><p className="text-sm text-slate-500">Employees, attendance, leave approvals, payroll and policies. You only see the employees your role covers.</p></div>
       {err && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3" role="alert">{err}</div>}
       {msg && <div className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg p-3">{msg}</div>}
+
+      <TeamAttendanceNow title="Team attendance right now" />
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {canEditEmployees && (

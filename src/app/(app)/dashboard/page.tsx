@@ -10,6 +10,7 @@ import { resolveView, VIEW_TITLES, isLeadershipView, type DashboardView } from '
 import { LeadershipTaskForm, type TaskAssignee, type TaskTarget } from '@/components/admin/leadership-task-form';
 import { UserAdmin } from '@/components/admin/user-admin';
 import { SelfAttendance } from '@/components/self-attendance';
+import { TeamAttendanceNow } from '@/components/team-attendance-now';
 import { getPaidLeaveSummary } from '@/lib/leave-policy';
 
 export const dynamic = 'force-dynamic';
@@ -212,6 +213,9 @@ export default async function DashboardPage() {
       <div className="flex justify-end">
         <div className="w-full xl:max-w-[980px]">
           <SelfAttendance compact />
+          <div className="mt-4">
+            <TeamAttendanceNow />
+          </div>
         </div>
       </div>
 
