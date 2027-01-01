@@ -12,11 +12,17 @@ export const metadata: Metadata = {
   description: 'Dreamz Power internal operating system and CRM',
 };
 
-// Responsive viewport: follow the device width, never disable pinch-zoom, and let the
-// layout extend under notches / rounded corners (safe areas are handled in globals.css).
+// Responsive viewport: follow the device width at 1:1 scale on every device and keep the
+// page from being zoomed (pinch / double-tap) by the browser. The layout itself is fluid
+// (see the responsive rules in globals.css) and form fields are 16px on phones so iOS
+// Safari does not zoom in when a field is focused. viewportFit lets the layout extend
+// under notches / rounded corners; safe areas are handled in globals.css.
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  minimumScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: 'cover',
   themeColor: '#0c1220',
 };
