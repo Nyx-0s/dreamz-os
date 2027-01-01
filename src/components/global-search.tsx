@@ -59,17 +59,17 @@ export function GlobalSearch() {
 
   return (
     <>
-      <button onClick={() => setOpen(true)} className="passport-search-btn" title="Search (Ctrl+K)">
-        <span style={{opacity:.8}}>⌕</span><span className="hidden md:inline">Search</span><span className="passport-kbd">Ctrl K</span>
+      <button onClick={() => setOpen(true)} className="passport-search-btn" title="Search (Ctrl+K)" aria-label="Search">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg><span>Search</span><span className="passport-kbd">Ctrl K</span>
       </button>
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/45 p-4 md:p-16" onMouseDown={(e)=>{ if(e.target===e.currentTarget) setOpen(false); }}>
-          <div className="w-full max-w-2xl rounded-xl border border-[#d8d0bf] bg-[#fbfaf5] shadow-2xl overflow-hidden" onMouseDown={e=>e.stopPropagation()}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/45 p-3 pt-4 md:p-16" onMouseDown={(e)=>{ if(e.target===e.currentTarget) setOpen(false); }}>
+          <div className="w-full max-w-2xl max-h-[calc(100dvh-2rem)] flex flex-col rounded-2xl border border-[#d8d0bf] bg-[#fbfaf5] shadow-2xl overflow-hidden" onMouseDown={e=>e.stopPropagation()}>
             <div className="flex items-center gap-3 border-b border-[#e5dcc8] px-4 py-3">
-              <span className="text-slate-500">⌕</span>
-              <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} onKeyDown={onKeyDown} placeholder="Search leads, cases, tasks, employees, documents..." className="w-full bg-transparent outline-none text-sm text-[#1b1b18] placeholder:text-slate-400" />
-              {loading && <span className="text-xs text-slate-400">Searching...</span>}
-              <button onClick={()=>setOpen(false)} className="text-xs text-slate-500 border rounded px-2 py-1">Esc</button>
+              <svg aria-hidden="true" className="text-slate-500 shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+              <input ref={inputRef} value={q} onChange={e=>setQ(e.target.value)} onKeyDown={onKeyDown} placeholder="Search leads, cases, tasks, employees, documents..." className="w-full min-w-0 bg-transparent outline-none text-sm text-[#1b1b18] placeholder:text-slate-400" />
+              {loading && <span className="text-xs text-slate-400 shrink-0">Searching...</span>}
+              <button onClick={()=>setOpen(false)} aria-label="Close search" className="shrink-0 text-slate-600 border border-[#d8d0bf] rounded-lg w-9 h-9 inline-flex items-center justify-center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
             </div>
             <div className="max-h-[60vh] overflow-auto p-2">
               {err && <div className="p-3 text-sm text-red-700 bg-red-50 rounded">{err}</div>}
@@ -87,7 +87,7 @@ export function GlobalSearch() {
                           <div className="text-sm font-medium">{item.title}</div>
                           {item.subtitle && <div className="text-xs text-slate-500">{item.subtitle}</div>}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono">↵</div>
+                        <div className="text-[10px] text-slate-400 font-mono shrink-0">Open</div>
                       </button>
                     );
                   })}

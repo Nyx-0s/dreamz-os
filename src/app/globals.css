@@ -11,7 +11,12 @@
   --accent-ink: #f6f1e8;
 }
 
-html, body { min-height: 100%; }
+html, body { min-height: 100%; max-width: 100%; overflow-x: clip; }
+/* 1:1 scale everywhere: no double-tap zoom, and touch panning only (no pinch zoom) so the
+   layout stays exactly where it is on phones and tablets. */
+html { touch-action: manipulation; }
+body { touch-action: pan-x pan-y; }
+img, video { max-width: 100%; height: auto; }
 body {
   @apply text-slate-900 antialiased;
   background: var(--bg);
@@ -279,7 +284,16 @@ body { background-color: #0c1220; }
 .passport-micro { font-size:10px; font-family: var(--font-mono, monospace); letter-spacing:0.2em; color:#7a7f72; }
 .passport-page-title { margin-top:6px; font-size:32px; line-height:1; font-weight:800; letter-spacing:-0.02em; color:#171714; }
 .passport-page-no { font-size:11px; font-family: var(--font-mono, monospace); letter-spacing:0.18em; color:#7a7f72; border:1px solid #d3d7c8; padding:8px 10px; border-radius:999px; background:#fff; }
-.passport-content { position:relative; z-index:2; }
+.passport-content { position:relative; z-index:2; min-width:0; max-width:100%; overflow-wrap:break-word; }
+/* Fluid-content guards: nothing inside a page may push the layout wider than its column. */
+.passport-content :where(.grid > *) { min-width: 0; }
+.passport-content :where(.card) { min-width: 0; max-width: 100%; }
+.passport-content :where(.flex > *) { max-width: 100%; }
+.passport-content :where(.overflow-x-auto) { max-width: 100%; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.passport-content :where(img, video, canvas, iframe) { max-width: 100%; }
+.passport-content :where(pre, code) { max-width: 100%; }
+.passport-content :where(input, select, textarea) { max-width: 100%; }
+.passport-content :where(.truncate) { min-width: 0; }
 
 /* Bookmarks on right edge */
 .passport-bookmarks { width: 88px; position:relative; margin-left:-12px; z-index:30; padding-top:10px; flex-shrink:0; }
@@ -1258,6 +1272,26 @@ html.dp-preloading, html.dp-preloading body { overflow: hidden !important; }
 .page-flip-overlay { z-index: 90 !important; }
 .passport-search-btn[aria-pressed="false"] { opacity: .72; }
 
+/* Self-attendance location (geofence) status panel. */
+.ps-geo {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+  border: 1px solid #ddd3b8; border-radius: 10px; background: #f6f3e8; color: #5a4a1e;
+  font-size: 12px; line-height: 1.4;
+}
+.ps-geo-ok { background: #f0f7ec; border-color: #c9dfbf; color: #1f4d2b; }
+.ps-geo-bad { background: #fdf0ee; border-color: #ecc6c1; color: #7a1f1d; }
+.ps-geo-dot { width: 9px; height: 9px; border-radius: 999px; margin-top: 4px; flex: 0 0 auto; background: currentColor; box-shadow: 0 0 0 3px rgba(0,0,0,.05); }
+.ps-geo-text { flex: 1; min-width: 0; }
+.ps-geo-title { font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.ps-geo-sub { margin-top: 2px; opacity: .86; line-height: 1.45; overflow-wrap: anywhere; }
+.ps-geo-refresh {
+  flex: 0 0 auto; min-height: 32px; padding: 4px 11px; border-radius: 999px;
+  border: 1px solid currentColor; background: transparent; color: inherit;
+  font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.ps-geo-refresh:disabled { opacity: .55; cursor: wait; }
+.ps-punch-actions { min-width: 0; }
+
 /* ==========================================================================
    MOBILE SHELL & RESPONSIVE PASS (2026-12-18)
    Goal: the same passport product on every screen, re-composed for phones.
@@ -1278,8 +1312,13 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
 @media (max-width: 1100px) {
   html, body { overflow-x: clip; }
 
-  /* Frame: no outer padding, no 3D/filters on ancestors (so fixed drawers work). */
-  .passport-root { padding: 0 !important; align-items: stretch !important; }
+  /* Frame: no outer padding, no 3D/filters on ancestors (so fixed drawers work).
+     overflow-y stays visible so the sticky passport bar really sticks while the page scrolls;
+     overflow-x is clipped so nothing can push the page sideways. */
+  /* block (not the desktop flex row): the mobile bar and the page are stacked vertically,
+     never side by side, so the page always takes the full screen width. */
+  .passport-root { display: block !important; padding: 0 !important; align-items: stretch !important; overflow-x: clip !important; overflow-y: visible !important; }
+  .ps-mobilebar { width: 100%; }
   .passport-shell {
     display: block; width: 100%; max-width: none;
     min-height: 100vh; min-height: 100dvh;
@@ -1290,7 +1329,7 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
   .passport-page-left { display: block; }
   .passport-page-paper {
     min-height: calc(100vh - 58px); min-height: calc(100dvh - 58px); height: auto;
-    padding: 18px 16px calc(32px + env(safe-area-inset-bottom));
+    padding: 14px 16px calc(30px + env(safe-area-inset-bottom));
     border: none; border-radius: 0; box-shadow: none;
     perspective: none !important;
   }
@@ -1333,9 +1372,19 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
     letter-spacing: .01em; color: #f7f0d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 
-  /* The in-page header relaxes and wraps on small screens. */
-  .passport-page-header { flex-wrap: wrap; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; }
-  .passport-page-title { font-size: 26px; }
+  /* The in-page header becomes a slim action row on phones: the sticky bar already shows
+     the page name and bell, and the drawer holds password + sign out, so only Search and
+     the sound toggle remain up here (no duplicated title, ~100px more room for content). */
+  .passport-page-header { flex-wrap: nowrap; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; }
+  .passport-hdr-title, .passport-hdr-notify, .passport-hdr-password, .passport-hdr-page { display: none !important; }
+  .passport-hdr-actions { flex: 1 1 auto; min-width: 0; }
+  .passport-hdr-actions .passport-search-btn { flex: 1 1 auto; min-width: 0; justify-content: flex-start; min-height: 42px; border-radius: 14px; }
+  .passport-hdr-actions .passport-hdr-sound { flex: 0 0 auto; justify-content: center; }
+  .passport-page-title { font-size: 24px; }
+  /* Comfortable tap targets and a slightly tighter section rhythm on phones/tablets. */
+  .passport-content :where(.btn, .btn-primary, .btn-secondary) { min-height: 42px; }
+  .passport-content .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  .passport-content :where(.card) { border-radius: 12px; }
 
   /* --- Slide-in passport index drawer --- */
   .ps-index { display: block; position: fixed; inset: 0; z-index: 120; pointer-events: none; }
@@ -1426,11 +1475,21 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
   .lp-book { width: 100%; }
 }
 @media (max-width: 640px) {
-  .passport-page-paper { padding-left: 14px; padding-right: 14px; }
-  .passport-page-title { font-size: 23px; }
+  .passport-page-paper { padding-left: 12px; padding-right: 12px; }
+  .passport-page-title { font-size: 22px; }
   .passport-micro { font-size: 9px; letter-spacing: .16em; }
   .passport-search-btn { padding: .5rem .7rem; min-height: 40px; }
   .page-flip-stamp { font-size: 14px; padding: 9px 12px; }
+  .passport-content :where(.card) { padding: 0.875rem; }
+  /* Attendance location panel + punch buttons: compact and full-width on phones. */
+  .ps-geo { align-items: center; gap: 8px; padding: 8px 9px; font-size: 11.5px; }
+  .ps-geo-dot { margin-top: 0; }
+  .ps-punch-actions { width: 100%; }
+  .ps-punch-actions > button {
+    flex: 1 1 calc(50% - .25rem); min-width: 0; white-space: normal; line-height: 1.25;
+    padding-left: .7rem; padding-right: .7rem;
+  }
+  .ps-punch-actions > button.btn-primary:last-child:nth-child(odd) { flex-basis: 100%; }
 }
 
 /* Text fields at ≥16px on phone-sized screens so iOS Safari does not zoom on focus. */
@@ -1440,10 +1499,22 @@ html.ps-index-open, html.ps-index-open body { overflow: hidden !important; }
   input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; }
 }
 
-/* Two-column inline forms become one column on narrow phones. */
+/* Two-column inline forms become one column on narrow phones. Items that used to span
+   both columns are pinned to the single column so they cannot create an implicit second
+   column and push the page sideways. */
 @media (max-width: 560px) {
   .passport-content form.grid-cols-2 { grid-template-columns: minmax(0, 1fr); }
+  .passport-content form.grid-cols-2 > .col-span-2 { grid-column: 1 / -1; }
   .passport-content .flex.gap-2 > .btn-primary { flex: 1 1 auto; }
+}
+
+/* Short phone screens (e.g. iPhone SE): drop the decorative stamp / meta block and the
+   machine-readable strip on the login page so the sign-in form fits without hunting. */
+@media (max-width: 1099px) and (max-height: 640px) {
+  .lp-screen { padding-top: 10px; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .lp-book .lp-page { padding-top: 16px; padding-bottom: 16px; }
+  .lp-book .lp-stamp-row, .lp-book .passport-mrz { display: none; }
+  .lp-book .login-instruction { margin-top: 4px; }
 }
 
 /* Touch devices: no sticky hover lift/glow after a tap. */

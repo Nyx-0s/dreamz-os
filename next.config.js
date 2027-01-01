@@ -8,7 +8,13 @@ const securityHeaders = [
 ];
 
 const nextConfig = {
-  experimental: { serverActions: { bodySizeLimit: '10mb' } },
+  experimental: {
+    serverActions: { bodySizeLimit: '10mb' },
+    // Keep the dev-only Turbopack cache in memory: the on-disk cache under .next/dev
+    // grows into hundreds of MB, which is unnecessary for local previews.
+    // Production builds (turbopackFileSystemCacheForBuild) are unaffected.
+    turbopackFileSystemCacheForDev: false,
+  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
