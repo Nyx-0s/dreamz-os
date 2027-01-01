@@ -10,26 +10,12 @@ import {
   evaluateDay, formatOfficeTime, formatMinutes, officeMinutesOfDay,
   ARRIVAL_UNTIL_MIN, LUNCH_ALLOWANCE_MIN, BREAK_ALLOWANCE_MIN,
 } from '@/lib/attendance-policy';
-import {
-  evaluatePunchLocation, normalisePunchLocation, officeGeofence,
-  type GeofenceEvaluation, type PunchLocation,
-} from '@/lib/attendance-geo';
 
 // Self attendance: an employee marks themselves present on arrival, marks lunch start/end,
 // marks break start/end, and marks check-out when leaving. Always the signed-in user's own
 // linked employee record - the request body never names an employee.
-// Punch in / punch out also require the device location to be inside the office geofence
-// (see src/lib/attendance-geo.ts); lunch and break marks are not geofenced.
 
-const locationSchema = z.object({
-  lat: z.number(),
-  lng: z.number(),
-  accuracy: z.number().nonnegative().optional().nullable(),
-});
-const actionSchema = z.object({
-  action: z.enum(['IN', 'OUT', 'LUNCH_START', 'LUNCH_END', 'BREAK_START', 'BREAK_END']),
-  location: locationSchema.optional().nullable(),
-});
+const actionSchema = z.object({ action: z.enum(['IN', 'OUT', 'LUNCH_START', 'LUNCH_END', 'BREAK_START', 'BREAK_END']) });
 
 async function linkedEmployee(userId: string) {
   return prisma.employee.findFirst({
@@ -46,16 +32,7 @@ function sessionMinutes(startedAt: Date, endedAt: Date | null, now: Date, daySta
   return Math.max(0, Math.round((end.getTime() - from.getTime()) / 60000));
 }
 
-type DayRecord = {
-  id: string; status: string; remarks: string | null; checkInAt: Date | null; checkOutAt: Date | null; source: string | null;
-  checkInLat: number | null; checkInLng: number | null; checkInAccuracyM: number | null; checkInDistanceM: number | null;
-  checkOutLat: number | null; checkOutLng: number | null; checkOutAccuracyM: number | null; checkOutDistanceM: number | null;
-};
-const dayRecordSelect = {
-  id: true, status: true, remarks: true, checkInAt: true, checkOutAt: true, source: true,
-  checkInLat: true, checkInLng: true, checkInAccuracyM: true, checkInDistanceM: true,
-  checkOutLat: true, checkOutLng: true, checkOutAccuracyM: true, checkOutDistanceM: true,
-} as const;
+type DayRecord = { id: string; status: string; remarks: string | null; checkInAt: Date | null; checkOutAt: Date | null; source: string | null };
 
 /** Everything about the employee's attendance day: lunch/break buckets from BreakRecord + policy evaluation. */
 async function computeDay(employeeId: string, record: Pick<DayRecord, 'checkInAt' | 'checkOutAt'> | null, now: Date, dateKey: string) {
@@ -104,7 +81,7 @@ async function buildState(employeeId: string, now: Date = new Date()) {
   const record: DayRecord | null = await prisma.attendanceRecord.findFirst({
     where: { employeeId, date: officeDayRecordDate(dateKey) },
     orderBy: { createdAt: 'desc' },
-    select: dayRecordSelect,
+    select: { id: true, status: true, remarks: true, checkInAt: true, checkOutAt: true, source: true },
   });
   const day = await computeDay(employeeId, record, now, dateKey);
   return {
@@ -116,12 +93,6 @@ async function buildState(employeeId: string, now: Date = new Date()) {
     markedBySelf: record?.source === 'SELF' || !!record?.checkInAt,
     checkInAt: record?.checkInAt ? new Date(record.checkInAt).toISOString() : null,
     checkOutAt: record?.checkOutAt ? new Date(record.checkOutAt).toISOString() : null,
-    // Where the employee was when they punched (null for older rows and HR-marked rows).
-    checkInDistanceM: record?.checkInDistanceM ?? null,
-    checkInAccuracyM: record?.checkInAccuracyM ?? null,
-    checkOutDistanceM: record?.checkOutDistanceM ?? null,
-    checkOutAccuracyM: record?.checkOutAccuracyM ?? null,
-    geofence: officeGeofence(),
     active: day.active,
     lunch: day.lunch,
     break: day.break,
@@ -216,27 +187,8 @@ export async function POST(req: NextRequest) {
     let record: DayRecord | null = await prisma.attendanceRecord.findFirst({
       where: { employeeId: emp.id, date: recordDate },
       orderBy: { createdAt: 'desc' },
-      select: dayRecordSelect,
+      select: { id: true, status: true, remarks: true, checkInAt: true, checkOutAt: true, source: true },
     });
-
-    // Punch in / punch out are allowed only from inside the office geofence. The browser sends
-    // the device reading; this server-side check is what actually enforces it.
-    let punch: { loc: PunchLocation; geo: GeofenceEvaluation } | null = null;
-    if (action === 'IN' || action === 'OUT') {
-      const rawLocation = parsed.data.location;
-      if (!rawLocation) {
-        return bad('Location access is required to punch in or out. Allow location for this site in your browser and try again.', 400, { code: 'LOCATION_REQUIRED' });
-      }
-      const geo = evaluatePunchLocation(rawLocation, officeGeofence());
-      const loc = normalisePunchLocation(rawLocation);
-      if (!geo.allowed || !loc) {
-        const status = geo.code === 'INVALID_LOCATION' ? 400 : geo.code === 'LOW_ACCURACY' ? 422 : 403;
-        return bad(geo.message, status, {
-          code: geo.code, distanceM: geo.distanceM, radiusM: geo.radiusM, accuracyM: geo.accuracyM, allowedM: geo.allowedM,
-        });
-      }
-      punch = { loc, geo };
-    }
 
     // Close any lunch/break still left open (including ones forgotten on an earlier day).
     const closeOpen = async (type?: 'LUNCH' | 'BREAK') => {
@@ -260,30 +212,18 @@ export async function POST(req: NextRequest) {
       const note = `Self check-in at ${formatOfficeTime(now)}${late ? ' (after 9:45 AM)' : ''}`;
       const remarks = record?.remarks && !record.remarks.startsWith('Self check-in') && record.source !== 'SELF' ? `${record.remarks} · ${note}` : note;
       const isNew = !record;
-      const g = punch!;
-      const geoFields = {
-        checkInLat: g.loc.lat, checkInLng: g.loc.lng,
-        checkInAccuracyM: g.loc.accuracy, checkInDistanceM: g.geo.distanceM,
-      };
       const saved = record
-        ? await prisma.attendanceRecord.update({ where: { id: record.id }, data: { checkInAt: now, status: 'PRESENT', source: 'SELF', remarks, ...geoFields } })
-        : await prisma.attendanceRecord.create({ data: { employeeId: emp.id, date: recordDate, status: 'PRESENT', checkInAt: now, source: 'SELF', remarks, ...geoFields } });
+        ? await prisma.attendanceRecord.update({ where: { id: record.id }, data: { checkInAt: now, status: 'PRESENT', source: 'SELF', remarks } })
+        : await prisma.attendanceRecord.create({ data: { employeeId: emp.id, date: recordDate, status: 'PRESENT', checkInAt: now, source: 'SELF', remarks } });
       await auditLog({
         actorId: user.id, action: isNew ? 'CREATE' : 'UPDATE', entityType: 'EmployeeAttendance', entityId: saved.id,
         summary: `Self attendance: marked present at ${formatOfficeTime(now)}${late ? ' (late)' : ''}`,
-        after: {
-          employeeId: emp.id, date: dateKey, checkInAt: now.toISOString(), late,
-          location: { lat: g.loc.lat, lng: g.loc.lng, accuracyM: g.loc.accuracy, distanceM: g.geo.distanceM, radiusM: g.geo.radiusM, code: g.geo.code },
-        },
+        after: { employeeId: emp.id, date: dateKey, checkInAt: now.toISOString(), late },
       });
       message = late
         ? `Marked present at ${formatOfficeTime(now)} — after the 9:45 AM arrival cut-off, so today counts as late.`
         : `Marked present at ${formatOfficeTime(now)}. Have a good day!`;
-      record = {
-        id: saved.id, status: saved.status, remarks: saved.remarks, checkInAt: saved.checkInAt, checkOutAt: saved.checkOutAt, source: saved.source,
-        checkInLat: saved.checkInLat, checkInLng: saved.checkInLng, checkInAccuracyM: saved.checkInAccuracyM, checkInDistanceM: saved.checkInDistanceM,
-        checkOutLat: saved.checkOutLat, checkOutLng: saved.checkOutLng, checkOutAccuracyM: saved.checkOutAccuracyM, checkOutDistanceM: saved.checkOutDistanceM,
-      };
+      record = { id: saved.id, status: saved.status, remarks: saved.remarks, checkInAt: saved.checkInAt, checkOutAt: saved.checkOutAt, source: saved.source };
     } else if (action === 'OUT') {
       if (!record?.checkInAt) return bad('Mark yourself present first.', 400);
       if (record.checkOutAt) return bad(`You already checked out today at ${formatOfficeTime(record.checkOutAt)}.`, 409);
@@ -293,21 +233,14 @@ export async function POST(req: NextRequest) {
       const status = ev.status || 'PRESENT';
       const auto = `In ${formatOfficeTime(record.checkInAt)} · Out ${formatOfficeTime(now)} · in office ${formatMinutes(ev.spanMinutes)} · lunch ${day.lunch.used}m · break ${day.break.used}m · net work ${formatMinutes(ev.netMinutes)}`;
       const remarks = record.remarks && !record.remarks.startsWith('Self check-in') && record.source !== 'SELF' ? `${record.remarks} · ${auto}` : auto;
-      const g = punch!;
       await prisma.attendanceRecord.update({
         where: { id: record.id },
-        data: {
-          checkOutAt: now, status, lunchMinutes: day.lunch.used, breakMinutes: day.break.used, workedMinutes: ev.netMinutes, source: 'SELF', remarks,
-          checkOutLat: g.loc.lat, checkOutLng: g.loc.lng, checkOutAccuracyM: g.loc.accuracy, checkOutDistanceM: g.geo.distanceM,
-        },
+        data: { checkOutAt: now, status, lunchMinutes: day.lunch.used, breakMinutes: day.break.used, workedMinutes: ev.netMinutes, source: 'SELF', remarks },
       });
       await auditLog({
         actorId: user.id, action: 'UPDATE', entityType: 'EmployeeAttendance', entityId: record.id,
         summary: `Self attendance: checked out at ${formatOfficeTime(now)} (${status}, net ${formatMinutes(ev.netMinutes)})`,
-        after: {
-          date: dateKey, checkOutAt: now.toISOString(), status, lunchMinutes: day.lunch.used, breakMinutes: day.break.used, workedMinutes: ev.netMinutes,
-          location: { lat: g.loc.lat, lng: g.loc.lng, accuracyM: g.loc.accuracy, distanceM: g.geo.distanceM, radiusM: g.geo.radiusM, code: g.geo.code },
-        },
+        after: { date: dateKey, checkOutAt: now.toISOString(), status, lunchMinutes: day.lunch.used, breakMinutes: day.break.used, workedMinutes: ev.netMinutes },
       });
       message = status === 'PRESENT'
         ? `Checked out at ${formatOfficeTime(now)} — full day complete (${formatMinutes(ev.spanMinutes)} in office, ${formatMinutes(ev.netMinutes)} net work).`

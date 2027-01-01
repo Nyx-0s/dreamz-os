@@ -1,31 +1,11 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ARRIVAL_UNTIL_MIN, BREAK_ALLOWANCE_MIN, DEPARTURE_FROM_MIN, LUNCH_ALLOWANCE_MIN,
   REQUIRED_NET_MIN, REQUIRED_SPAN_MIN, formatMinutes, formatOfficeTime, officeMinutesOfDay,
 } from '@/lib/attendance-policy';
-import {
-  DEFAULT_OFFICE_LABEL, DEFAULT_OFFICE_LAT, DEFAULT_OFFICE_LNG, DEFAULT_OFFICE_RADIUS_M,
-  evaluatePunchLocation, normalisePunchLocation,
-  type GeofenceEvaluation, type OfficeGeofence, type PunchLocation,
-} from '@/lib/attendance-geo';
 
 type Action = 'IN' | 'OUT' | 'LUNCH_START' | 'LUNCH_END' | 'BREAK_START' | 'BREAK_END';
-type GeoReading = {
-  status: 'locating' | 'ready' | 'denied' | 'unavailable' | 'unsupported' | 'error';
-  loc?: PunchLocation;
-  at?: number;
-  message?: string;
-};
-
-const FALLBACK_GEOFENCE: OfficeGeofence = {
-  lat: DEFAULT_OFFICE_LAT, lng: DEFAULT_OFFICE_LNG, radiusM: DEFAULT_OFFICE_RADIUS_M, label: DEFAULT_OFFICE_LABEL,
-};
-
-function metresAway(distanceM: number | null | undefined): string {
-  if (distanceM == null || !Number.isFinite(distanceM)) return '';
-  return distanceM < 1 ? 'less than 1 m' : `about ${Math.round(distanceM)} m`;
-}
 
 // Live numbers recomputed in the browser from the server's timestamps, so the timers keep
 // moving between refreshes (and include a lunch/break that is currently running).
@@ -61,8 +41,6 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState<Action | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [geo, setGeo] = useState<GeoReading>({ status: 'locating' });
-  const locatingRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -73,41 +51,6 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
     } catch (e: any) { setErr(e.message || 'Could not load attendance'); }
   }, []);
 
-  // Ask the browser for the current position. Resolves with the reading (or the reason it
-  // failed) so a punch press can wait for a fresh fix before calling the API.
-  const readLocation = useCallback((maximumAge = 0): Promise<{ loc: PunchLocation | null; error?: GeoReading }> => {
-    return new Promise((resolve) => {
-      const fail = (error: GeoReading) => { setGeo(error); resolve({ loc: null, error }); };
-      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-        fail({ status: 'unsupported', message: 'This browser does not support location. Open Dreamz OS in Chrome or Safari with location turned on.' });
-        return;
-      }
-      if (locatingRef.current && maximumAge > 0) return; // a background check is already running
-      locatingRef.current = true;
-      setGeo((prev) => (prev.status === 'ready' && maximumAge > 0 ? prev : { status: 'locating' }));
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          locatingRef.current = false;
-          const loc = normalisePunchLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
-          if (!loc) {
-            fail({ status: 'error', message: 'Your location could not be read. Turn on location (GPS) and try again.' });
-            return;
-          }
-          setGeo({ status: 'ready', loc, at: Date.now() });
-          resolve({ loc });
-        },
-        (e) => {
-          locatingRef.current = false;
-          if (e.code === 1) fail({ status: 'denied', message: 'Location is blocked for this site. Allow location access in your browser settings, then press Refresh.' });
-          else if (e.code === 2) fail({ status: 'unavailable', message: 'Location is unavailable. Turn on GPS / location services and try again.' });
-          else if (e.code === 3) fail({ status: 'error', message: 'The location check timed out. Move to an open area and press Refresh.' });
-          else fail({ status: 'error', message: 'Could not get your location. Turn on GPS and try again.' });
-        },
-        { enableHighAccuracy: true, timeout: 15_000, maximumAge },
-      );
-    });
-  }, []);
-
   useEffect(() => { load(); }, [load]);
   // Refresh from the server every minute and tick the clock every 15 seconds.
   useEffect(() => {
@@ -116,17 +59,18 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
     return () => { clearInterval(refresh); clearInterval(tick); };
   }, [load]);
 
-  // Live location for the attendance card (only once the account has a linked employee).
-  // Refreshed while the page is visible so the in-range / out-of-range status stays current.
-  const linked = !!data?.linked;
-  useEffect(() => {
-    if (!linked) return;
-    readLocation(30_000);
-    const every = setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') readLocation(30_000);
-    }, 45_000);
-    return () => clearInterval(every);
-  }, [linked, readLocation]);
+  async function act(action: Action) {
+    setBusy(action); setErr(''); setMsg('');
+    try {
+      const res = await fetch('/api/hrms/attendance/self', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setErr(d.error || 'Could not save attendance'); return; }
+      setMsg(d.message || '');
+      setData((p: any) => (p ? { ...p, today: d.today } : p));
+      setNowMs(Date.now());
+    } catch (e: any) { setErr(e.message || 'Network error'); }
+    finally { setBusy(null); }
+  }
 
   if (!data) {
     return <div className="card p-5 text-sm text-slate-500">{err || 'Loading today\'s attendance…'}</div>;
@@ -145,42 +89,6 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   const policy = t.policy || {};
   const inOfficeMs = L.inAt != null;
   const done = !!t.checkOutAt;
-
-  const geofence: OfficeGeofence = t.geofence || FALLBACK_GEOFENCE;
-  const geoEval: GeofenceEvaluation | null = geo.status === 'ready' && geo.loc ? evaluatePunchLocation(geo.loc, geofence) : null;
-  const geoReady = !!geoEval?.allowed;
-  const geoBlockedReason = geoEval && !geoEval.allowed
-    ? geoEval.message
-    : geo.status === 'locating' ? 'Checking your location…' : (geo.message || 'Location is required to punch in or out.');
-
-  async function act(action: Action) {
-    setBusy(action); setErr(''); setMsg('');
-    try {
-      let location: PunchLocation | null = null;
-      if (action === 'IN' || action === 'OUT') {
-        // Always take a fresh reading at the moment of the punch; the server checks it too.
-        const fresh = await readLocation(0);
-        if (!fresh.loc) {
-          setErr(fresh.error?.message || 'Location access is required to punch in or out. Allow location for this site and try again.');
-          return;
-        }
-        location = fresh.loc;
-        const check = evaluatePunchLocation(location, geofence);
-        if (!check.allowed) { setErr(check.message); return; }
-      }
-      const res = await fetch('/api/hrms/attendance/self', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(location ? { action, location } : { action }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) { setErr(d.error || 'Could not save attendance'); return; }
-      setMsg(d.message || '');
-      setData((p: any) => (p ? { ...p, today: d.today } : p));
-      setNowMs(Date.now());
-    } catch (e: any) { setErr(e.message || 'Network error'); }
-    finally { setBusy(null); }
-  }
 
   let badge: { text: string; cls: string };
   if (done) {
@@ -202,47 +110,11 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   const canBreak = t.canCheckOut && !t.active && L.breakUsed < BREAK_ALLOWANCE_MIN;
   const lateNow = officeMinutesOfDay(new Date(nowMs)) > ARRIVAL_UNTIL_MIN;
 
-  const geoState: 'ok' | 'pending' | 'bad' = geo.status === 'ready' && geoEval
-    ? (geoEval.allowed ? 'ok' : 'bad')
-    : geo.status === 'locating' ? 'pending' : 'bad';
-  const geoTitle =
-    geo.status === 'locating' ? 'Checking your location…'
-      : geo.status === 'ready' && geoEval
-        ? (geoEval.allowed
-          ? `At ${geofence.label} · ${metresAway(geoEval.distanceM)} away`
-          : geoEval.code === 'LOW_ACCURACY' ? 'Location signal is too weak' : `Outside the ${geofence.radiusM} m zone · ${metresAway(geoEval.distanceM)} from office`)
-        : geo.status === 'denied' ? 'Location is blocked'
-          : geo.status === 'unsupported' ? 'Location not supported'
-            : geo.status === 'unavailable' ? 'Location is off'
-              : 'Location check failed';
-  const geoSub =
-    geo.status === 'locating' ? `Punch in and punch out unlock within ${geofence.radiusM} m of ${geofence.label}.`
-      : geo.status === 'ready' && geoEval
-        ? (geoEval.allowed
-          ? (geoEval.distanceM != null && geoEval.distanceM > geofence.radiusM
-            ? `Within the ${geofence.radiusM} m office zone plus GPS accuracy allowance${geoEval.accuracyM != null ? ` (±${Math.round(geoEval.accuracyM)} m)` : ''}. Punch in and punch out are enabled.`
-            : `Inside the ${geofence.radiusM} m office zone${geoEval.accuracyM != null ? ` (GPS accuracy ±${Math.round(geoEval.accuracyM)} m)` : ''}. Punch in and punch out are enabled.`)
-          : geoEval.message)
-        : (geo.message || geoBlockedReason);
-
-  const locationPanel = (
-    <div className={`ps-geo ps-geo-${geoState}`} role="status" aria-live="polite">
-      <span className="ps-geo-dot" aria-hidden="true" />
-      <div className="ps-geo-text">
-        <div className="ps-geo-title">{geoTitle}</div>
-        <div className="ps-geo-sub">{geoSub}</div>
-      </div>
-      <button type="button" className="ps-geo-refresh" onClick={() => { readLocation(0); }} disabled={geo.status === 'locating'}>
-        {geo.status === 'locating' ? 'Locating…' : 'Refresh'}
-      </button>
-    </div>
-  );
-
   const btn = 'btn-primary disabled:opacity-50';
   const actions = (
-    <div className="flex flex-wrap items-center gap-2 ps-punch-actions">
+    <div className="flex flex-wrap items-center gap-2">
       {t.canCheckIn && !inOfficeMs && (
-        <button className={btn} disabled={!!busy || !geoReady} title={geoReady ? undefined : geoBlockedReason} onClick={() => act('IN')}>{busy === 'IN' ? 'Saving…' : 'Punch in (Mark present)'}</button>
+        <button className={btn} disabled={!!busy} onClick={() => act('IN')}>{busy === 'IN' ? 'Saving…' : 'Punch in (Mark present)'}</button>
       )}
       {t.active === 'LUNCH' && (
         <button className={btn} disabled={!!busy} onClick={() => act('LUNCH_END')}>{busy === 'LUNCH_END' ? 'Saving…' : 'Lunch punch out'}</button>
@@ -254,7 +126,7 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
         <>
           <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canLunch} onClick={() => act('LUNCH_START')} title={canLunch ? 'Start your lunch (40 min a day)' : 'Lunch allowance used up'}>{busy === 'LUNCH_START' ? 'Saving…' : 'Lunch punch in'}</button>
           <button className="btn-secondary disabled:opacity-50" disabled={!!busy || !canBreak} onClick={() => act('BREAK_START')} title={canBreak ? 'Start your break (20 min a day)' : 'Break allowance used up'}>{busy === 'BREAK_START' ? 'Saving…' : 'Break punch in'}</button>
-          <button className="btn-primary disabled:opacity-50" disabled={!!busy || !geoReady} title={geoReady ? undefined : geoBlockedReason} onClick={() => act('OUT')}>{busy === 'OUT' ? 'Saving…' : 'Punch out'}</button>
+          <button className="btn-primary disabled:opacity-50" disabled={!!busy} onClick={() => act('OUT')}>{busy === 'OUT' ? 'Saving…' : 'Punch out'}</button>
         </>
       )}
     </div>
@@ -281,7 +153,6 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
           </div>
           {actions}
         </div>
-        {locationPanel}
         {notices}
         {inOfficeMs && (
           <div className="text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
@@ -321,15 +192,6 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   const sessions = [...(t.lunch?.sessions || []).map((s: any) => ({ ...s, kind: 'Lunch' })), ...(t.break?.sessions || []).map((s: any) => ({ ...s, kind: 'Break' }))]
     .sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime());
 
-  const checkInExtra = L.inAt == null ? undefined : [
-    arrivedState === 'fail' ? 'late' : null,
-    t.checkInDistanceM != null ? `${metresAway(t.checkInDistanceM)} from office` : null,
-  ].filter(Boolean).join(' · ') || undefined;
-  const checkOutExtra = done ? ([
-    String(t.status || '').replace('_', ' ').toLowerCase(),
-    t.checkOutDistanceM != null ? `${metresAway(t.checkOutDistanceM)} from office` : null,
-  ].filter(Boolean).join(' · ') || undefined) : undefined;
-
   const stat = (label: string, value: string, extra?: string, warn = false) => (
     <div className="rounded-lg border border-[#eceee6] bg-[#fbfaf6] p-3">
       <div className="text-[11px] uppercase tracking-[0.12em] text-slate-500">{label}</div>
@@ -352,12 +214,11 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
         {actions}
       </div>
 
-      {locationPanel}
       {notices}
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        {stat('Check-in', L.inAt != null ? formatOfficeTime(t.checkInAt) : '—', checkInExtra)}
-        {stat('Check-out', L.outAt != null ? formatOfficeTime(t.checkOutAt) : '—', checkOutExtra)}
+        {stat('Check-in', L.inAt != null ? formatOfficeTime(t.checkInAt) : '—', L.inAt != null && arrivedState === 'fail' ? 'late' : undefined)}
+        {stat('Check-out', L.outAt != null ? formatOfficeTime(t.checkOutAt) : '—', done ? String(t.status || '').replace('_', ' ').toLowerCase() : undefined)}
         {stat('In office', inOfficeMs ? formatMinutes(L.span) : '—', `need ${formatMinutes(REQUIRED_SPAN_MIN)}`)}
         {stat('Net work', inOfficeMs ? formatMinutes(L.net) : '—', `need ${formatMinutes(REQUIRED_NET_MIN)}`)}
         {stat('Lunch used', `${L.lunchUsed} / ${LUNCH_ALLOWANCE_MIN} min`, `${L.lunchMarks} of 2 marks`, L.lunchUsed > LUNCH_ALLOWANCE_MIN)}

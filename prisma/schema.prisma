@@ -696,15 +696,6 @@ model AttendanceRecord {
   breakMinutes  Int?
   workedMinutes Int? // net working minutes = (out - in) - lunch - break
   source        String? // SELF = marked by the employee from their own login
-  // Office geofence captured at the moment of a self punch (null for HR-marked rows and older rows).
-  checkInLat          Float?
-  checkInLng          Float?
-  checkInAccuracyM    Float?
-  checkInDistanceM    Float?
-  checkOutLat         Float?
-  checkOutLng         Float?
-  checkOutAccuracyM   Float?
-  checkOutDistanceM   Float?
   createdAt     DateTime         @default(now())
 
   @@index([date])
