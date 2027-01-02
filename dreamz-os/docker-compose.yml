@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dreamz-os-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dreamz
+      POSTGRES_PASSWORD: dreamz
+      POSTGRES_DB: dreamz_os
+    ports:
+      - "5432:5432"
+    volumes:
+      - dreamz_pg_data:/var/lib/postgresql/data
+
+volumes:
+  dreamz_pg_data:

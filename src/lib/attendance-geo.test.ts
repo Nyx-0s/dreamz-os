@@ -112,6 +112,16 @@ describe('evaluatePunchLocation', () => {
     expect(e.allowed).toBe(false);
     expect(e.code).toBe('LOW_ACCURACY');
     expect(e.message).toContain('too imprecise');
+    expect(e.message).toContain('Refresh');
+  });
+
+  it('tolerates an indoor phone fix up to ±250 m when the reading is at the office', () => {
+    // Phones indoors often start at ±100-200 m before GPS settles; standing at the pin must not be blocked.
+    expect(DEFAULT_MAX_ACCURACY_M).toBe(250);
+    expect(evaluatePunchLocation({ lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 120 }, OFFICE).allowed).toBe(true);
+    expect(evaluatePunchLocation({ lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 250 }, OFFICE).allowed).toBe(true);
+    // A coarse reading that places the phone 300 m away is still rejected as out of range (not low accuracy).
+    expect(evaluatePunchLocation(north(300, 120), OFFICE).code).toBe('OUT_OF_RANGE');
   });
 
   it('rejects missing or invalid locations with a helpful message', () => {

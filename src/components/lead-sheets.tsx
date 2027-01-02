@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { SheetCallingGrid } from '@/components/sheet-calling-grid';
+import type { SheetWorkRow } from '@/lib/lead-sheet-work';
 
 type UserOpt = { id: string; name: string; email: string; roles: string[]; department?: string | null; designation?: string | null };
 type CellColors = { bg?: Record<string, string>; fg?: Record<string, string> };
@@ -13,10 +14,8 @@ type SheetItem = {
   id: string; name: string; fileName?: string | null; columns: string[]; rowCount: number; leadsCreated: number;
   createdAt: string; uploadedBy?: { id: string; name: string } | null; grantedUserIds: string[];
 } & LinkFields;
-type SheetRowItem = {
-  id: string; rowIndex: number; data: Record<string, string>; format?: CellColors | null; leadId?: string | null;
-  lead: { id: string; status: string; vertical: string; archived: boolean; owner?: { id: string; name: string } | null } | null;
-};
+// Each row now also carries its calling work (remark, calledAt, callCount) and the lead's next follow-up.
+type SheetRowItem = SheetWorkRow;
 type SheetDetail = {
   sheet: {
     id: string; name: string; fileName?: string | null; columns: string[]; rowCount: number; leadsCreated: number; createdAt: string;
@@ -111,6 +110,11 @@ export function LeadSheets() {
     if (!res.ok) { setDetail(null); setError(data.error || 'Failed to open sheet'); return; }
     setError('');
     setDetail(data);
+  }, []);
+
+  // A calling-grid save returns the updated row; merge it into the open sheet without reloading.
+  const updateRow = useCallback((rowId: string, patch: Partial<SheetWorkRow>) => {
+    setDetail((prev) => (prev ? { ...prev, rows: prev.rows.map((r) => (r.id === rowId ? { ...r, ...patch } : r)) } : prev));
   }, []);
 
   // Search inside the open sheet (debounced).
@@ -255,7 +259,8 @@ export function LeadSheets() {
         <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-[#141414]">Lead Sheets</h1>
         <p className="text-sm text-slate-500 max-w-3xl">
           Upload an Excel (.xlsx) or CSV file, or link a Google Sheet that gets new leads through the day, and every row becomes a CRM lead
-          with all its columns kept. Each sheet is private: only the Super Admin and the individual staff members ticked for that sheet can see it — never a whole role.
+          with all its columns kept. Open a sheet to work it like a spreadsheet right inside the CRM: call from the row, update the status,
+          write remarks and pick follow-up dates — no Google Sheets needed. Each sheet is private: only the Super Admin and the individual staff members ticked for that sheet can see it — never a whole role.
         </p>
       </div>
 
@@ -410,7 +415,7 @@ export function LeadSheets() {
                         </button>
                       )}
                       <button className="btn-secondary" onClick={() => { setDetailQ(''); openSheet(s.id, 1, ''); }}>
-                        {openId === s.id ? 'Reload sheet' : 'Open sheet'}
+                        {openId === s.id ? 'Reload sheet' : 'Open & call'}
                       </button>
                       {isAdmin && (
                         <button className="text-xs text-red-600 hover:underline px-2" onClick={() => removeSheet(s.id, s.name)}>Remove</button>
@@ -492,7 +497,7 @@ export function LeadSheets() {
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2 items-center">
-                  <input className="input w-56" placeholder="Search this sheet..." value={detailQ} onChange={(e) => setDetailQ(e.target.value)} />
+                  <input className="input w-full sm:w-56" placeholder="Search this sheet..." value={detailQ} onChange={(e) => setDetailQ(e.target.value)} />
                   {detail.sheet.sourceType === 'GOOGLE_SHEET' ? (
                     <button className="btn-secondary" disabled={!!syncing[openId]} onClick={() => syncNow(openId)}>
                       {syncing[openId] ? 'Checking Google Sheet...' : 'Sync & reload'}
@@ -503,55 +508,18 @@ export function LeadSheets() {
                   <button className="btn-secondary" onClick={() => { setOpenId(null); setDetail(null); setDetailQ(''); }}>Close</button>
                 </div>
               </div>
-              <div className="overflow-x-auto border rounded">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      {detail.sheet.columns.map((c) => <th key={c} className="whitespace-nowrap">{c}</th>)}
-                      <th>CRM lead</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.rows.map((r) => (
-                      <tr key={r.id}>
-                        <td className="text-xs text-slate-400 align-top">{r.rowIndex + 2}</td>
-                        {detail.sheet.columns.map((c) => {
-                          const v = String(r.data?.[c] ?? '');
-                          const hex = (x?: string) => (x && /^#[0-9a-fA-F]{6}$/.test(x) ? x : undefined);
-                          const bg = hex(r.format?.bg?.[c]);
-                          const fg = hex(r.format?.fg?.[c]);
-                          return (
-                            <td
-                              key={c}
-                              style={{ ...(bg ? { backgroundColor: bg } : {}), ...(fg ? { color: fg } : {}) }}
-                              className="align-top text-sm max-w-[280px] break-words whitespace-pre-wrap"
-                            >
-                              {v || <span style={bg ? { color: '#94a3b8' } : undefined} className={bg ? '' : 'text-slate-300'}>—</span>}
-                            </td>
-                          );
-                        })}
-                        <td className="align-top whitespace-nowrap">
-                          {r.lead ? (
-                            <div className="space-y-1">
-                              <span className={`badge text-[10px] ${r.lead.archived ? 'badge' : 'badge badge-success'}`}>{r.lead.archived ? 'Archived' : r.lead.status}</span>
-                              <div className="text-[10px] text-slate-400">{r.lead.vertical}</div>
-                              {detail.canOpenCrm && !r.lead.archived && (
-                                <Link className="block text-xs text-brand-700 hover:underline" href={`/leads/${r.lead.id}`}>Open in CRM</Link>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-400">Not linked</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                    {detail.rows.length === 0 && (
-                      <tr><td colSpan={detail.sheet.columns.length + 2} className="py-6 text-slate-500">{detailQ ? 'No rows match your search.' : 'This sheet has no rows.'}</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <p className="text-xs text-slate-500 mb-3">
+                Work the rows here — press <strong>Call</strong> to dial and record the call, set the lead status, type a remark,
+                pick a follow-up date, and click any sheet cell to edit it. Everything saves automatically, so you do not need Google Sheets.
+              </p>
+              <SheetCallingGrid
+                key={detail.sheet.id}
+                sheetId={detail.sheet.id}
+                columns={detail.sheet.columns}
+                rows={detail.rows as SheetRowItem[]}
+                canOpenCrm={detail.canOpenCrm}
+                onRowChange={updateRow}
+              />
               <div className="flex items-center justify-between mt-4 text-sm">
                 <div className="text-slate-500">Page {detail.pagination.page} of {detail.pagination.pages} ({plural(detail.pagination.total, 'row')})</div>
                 <div className="flex gap-2">

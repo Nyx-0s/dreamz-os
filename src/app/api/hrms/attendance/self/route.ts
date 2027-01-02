@@ -7,8 +7,8 @@ import { auditLog } from '@/lib/audit';
 import { checkRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import {
   ATTENDANCE_POLICY, policyBlurb, officeDateKey, officeDayStartUtc, officeDayEndUtc, officeDayRecordDate,
-  evaluateDay, formatOfficeTime, formatMinutes, officeMinutesOfDay,
-  ARRIVAL_UNTIL_MIN, LUNCH_ALLOWANCE_MIN, BREAK_ALLOWANCE_MIN,
+  evaluateDay, formatOfficeTime, formatMinutes, formatOfficeMinute, formatShiftStart, officeMinutesOfDay,
+  shiftRules, LUNCH_ALLOWANCE_MIN, BREAK_ALLOWANCE_MIN,
 } from '@/lib/attendance-policy';
 import {
   evaluatePunchLocation, normalisePunchLocation, officeGeofence,
@@ -34,7 +34,7 @@ const actionSchema = z.object({
 async function linkedEmployee(userId: string) {
   return prisma.employee.findFirst({
     where: { userId, deletedAt: null },
-    select: { id: true, firstName: true, lastName: true, department: true, designation: true },
+    select: { id: true, firstName: true, lastName: true, department: true, designation: true, shiftStart: true },
   });
 }
 
@@ -58,7 +58,7 @@ const dayRecordSelect = {
 } as const;
 
 /** Everything about the employee's attendance day: lunch/break buckets from BreakRecord + policy evaluation. */
-async function computeDay(employeeId: string, record: Pick<DayRecord, 'checkInAt' | 'checkOutAt'> | null, now: Date, dateKey: string) {
+async function computeDay(employeeId: string, record: Pick<DayRecord, 'checkInAt' | 'checkOutAt'> | null, now: Date, dateKey: string, shiftStart?: string | null) {
   const dayStart = officeDayStartUtc(dateKey);
   const dayEnd = officeDayEndUtc(dateKey);
   const rows: any[] = await (prisma as any).breakRecord.findMany({
@@ -94,19 +94,22 @@ async function computeDay(employeeId: string, record: Pick<DayRecord, 'checkInAt
   const evaluation = evaluateDay(
     { checkInAt: record?.checkInAt || null, checkOutAt: record?.checkOutAt || null, lunchMinutes: lunch.used, breakMinutes: brk.used },
     now,
+    { shiftStart: shiftStart || null },
   );
   const active = lunch.open ? 'LUNCH' : brk.open ? 'BREAK' : null;
   return { date: dateKey, lunch, break: brk, evaluation, active };
 }
 
-async function buildState(employeeId: string, now: Date = new Date()) {
+async function buildState(employeeId: string, now: Date = new Date(), shiftStart?: string | null) {
   const dateKey = officeDateKey(now);
   const record: DayRecord | null = await prisma.attendanceRecord.findFirst({
     where: { employeeId, date: officeDayRecordDate(dateKey) },
     orderBy: { createdAt: 'desc' },
     select: dayRecordSelect,
   });
-  const day = await computeDay(employeeId, record, now, dateKey);
+  const day = await computeDay(employeeId, record, now, dateKey, shiftStart);
+  // The employee's own timing rules (a custom shift start, or the standard 9:00 AM day).
+  const rules = shiftRules(shiftStart);
   return {
     date: dateKey,
     serverNow: now.toISOString(),
@@ -128,7 +131,28 @@ async function buildState(employeeId: string, now: Date = new Date()) {
     evaluation: day.evaluation,
     canCheckIn: !record?.checkInAt && record?.status !== 'LEAVE',
     canCheckOut: !!record?.checkInAt && !record?.checkOutAt,
-    policy: { ...ATTENDANCE_POLICY, blurb: policyBlurb() },
+    // Rules used for this employee: shift start, arrival cut-off, and full-day span / net work.
+    rules: {
+      ...rules,
+      arrivalFrom: formatShiftStart(rules.arrivalFromMin),
+      arrivalUntil: formatShiftStart(rules.arrivalUntilMin),
+      departureFrom: formatShiftStart(rules.departureFromMin),
+      departureUntil: formatShiftStart(rules.departureUntilMin),
+    },
+    policy: {
+      ...ATTENDANCE_POLICY,
+      arrivalFrom: formatShiftStart(rules.arrivalFromMin),
+      arrivalUntil: formatShiftStart(rules.arrivalUntilMin),
+      spanMinutes: rules.requiredSpanMin,
+      netWorkMinutes: rules.requiredNetMin,
+      shiftStart: rules.shiftStart,
+      shiftStartMin: rules.shiftStartMin,
+      arrivalFromMin: rules.arrivalFromMin,
+      arrivalUntilMin: rules.arrivalUntilMin,
+      requiredSpanMin: rules.requiredSpanMin,
+      requiredNetMin: rules.requiredNetMin,
+      blurb: policyBlurb(shiftStart),
+    },
   };
 }
 
@@ -179,11 +203,11 @@ export async function GET() {
       return ok({ linked: false, message: 'No employee profile is linked to this account. Ask HR/Admin to link your user to an employee record.' });
     }
     const now = new Date();
-    const today = await buildState(emp.id, now);
+    const today = await buildState(emp.id, now, emp.shiftStart);
     const month = await buildMonthSummary(emp.id, now);
     return ok({
       linked: true,
-      employee: { id: emp.id, name: `${emp.firstName} ${emp.lastName || ''}`.trim(), department: emp.department || null, designation: emp.designation || null },
+      employee: { id: emp.id, name: `${emp.firstName} ${emp.lastName || ''}`.trim(), department: emp.department || null, designation: emp.designation || null, shiftStart: emp.shiftStart || null },
       today,
       month,
     });
@@ -256,8 +280,11 @@ export async function POST(req: NextRequest) {
       if (record?.checkInAt) return bad(`You are already marked present today (check-in ${formatOfficeTime(record.checkInAt)}).`, 409);
       if (record?.status === 'LEAVE') return bad('Today is marked as leave in HRMS. Ask HR if you have come in.', 409);
       await closeOpen(); // stale sessions from earlier days
-      const late = officeMinutesOfDay(now) > ARRIVAL_UNTIL_MIN;
-      const note = `Self check-in at ${formatOfficeTime(now)}${late ? ' (after 9:45 AM)' : ''}`;
+      // The arrival cut-off follows the employee's own shift start (11:30 shift -> 12:15 cut-off).
+      const inRules = shiftRules(emp.shiftStart);
+      const cutOffLabel = formatOfficeMinute(inRules.arrivalUntilMin);
+      const late = officeMinutesOfDay(now) > inRules.arrivalUntilMin;
+      const note = `Self check-in at ${formatOfficeTime(now)}${late ? ` (after ${cutOffLabel})` : ''}`;
       const remarks = record?.remarks && !record.remarks.startsWith('Self check-in') && record.source !== 'SELF' ? `${record.remarks} · ${note}` : note;
       const isNew = !record;
       const g = punch!;
@@ -277,7 +304,7 @@ export async function POST(req: NextRequest) {
         },
       });
       message = late
-        ? `Marked present at ${formatOfficeTime(now)} — after the 9:45 AM arrival cut-off, so today counts as late.`
+        ? `Marked present at ${formatOfficeTime(now)} — after the ${cutOffLabel} arrival cut-off, so today counts as late.`
         : `Marked present at ${formatOfficeTime(now)}. Have a good day!`;
       record = {
         id: saved.id, status: saved.status, remarks: saved.remarks, checkInAt: saved.checkInAt, checkOutAt: saved.checkOutAt, source: saved.source,
@@ -288,7 +315,7 @@ export async function POST(req: NextRequest) {
       if (!record?.checkInAt) return bad('Mark yourself present first.', 400);
       if (record.checkOutAt) return bad(`You already checked out today at ${formatOfficeTime(record.checkOutAt)}.`, 409);
       await closeOpen();
-      const day = await computeDay(emp.id, { checkInAt: record.checkInAt, checkOutAt: now }, now, dateKey);
+      const day = await computeDay(emp.id, { checkInAt: record.checkInAt, checkOutAt: now }, now, dateKey, emp.shiftStart);
       const ev = day.evaluation;
       const status = ev.status || 'PRESENT';
       const auto = `In ${formatOfficeTime(record.checkInAt)} · Out ${formatOfficeTime(now)} · in office ${formatMinutes(ev.spanMinutes)} · lunch ${day.lunch.used}m · break ${day.break.used}m · net work ${formatMinutes(ev.netMinutes)}`;
@@ -313,7 +340,7 @@ export async function POST(req: NextRequest) {
         ? `Checked out at ${formatOfficeTime(now)} — full day complete (${formatMinutes(ev.spanMinutes)} in office, ${formatMinutes(ev.netMinutes)} net work).`
         : status === 'LATE'
           ? `Checked out at ${formatOfficeTime(now)} — recorded LATE (marked late by ${ev.arrivedLateBy}m${ev.complete ? '' : `, ${formatMinutes(Math.max(ev.spanShortBy, ev.netShortBy))} short of a full day`}).`
-          : `Checked out at ${formatOfficeTime(now)} — short of a full day: ${ev.spanShortBy ? `${formatMinutes(ev.spanShortBy)} short of 8h in office` : ''}${ev.spanShortBy && ev.netShortBy ? ' and ' : ''}${ev.netShortBy ? `${formatMinutes(ev.netShortBy)} short of 7h net work` : ''}.`;
+          : `Checked out at ${formatOfficeTime(now)} — short of a full day: ${ev.spanShortBy ? `${formatMinutes(ev.spanShortBy)} short of ${formatMinutes(ev.requiredSpanMin)} in office` : ''}${ev.spanShortBy && ev.netShortBy ? ' and ' : ''}${ev.netShortBy ? `${formatMinutes(ev.netShortBy)} short of ${formatMinutes(ev.requiredNetMin)} net work` : ''}.`;
       record = { ...record, checkOutAt: now, status };
     } else {
       // Lunch / break marks: only while checked in and not yet checked out.
@@ -328,7 +355,7 @@ export async function POST(req: NextRequest) {
         if (open) {
           return bad(open.type === 'LUNCH' ? 'Your lunch is already running — mark lunch end when you are back first.' : 'A break is already running — mark break end first.', 409);
         }
-        const day = await computeDay(emp.id, record, now, dateKey);
+        const day = await computeDay(emp.id, record, now, dateKey, emp.shiftStart);
         const bucket = isLunch ? day.lunch : day.break;
         if (bucket.remaining <= 0) {
           return bad(`${label} allowance for today is used up (${bucket.used} of ${bucket.allowance} min).${bucket.over ? ` You are ${bucket.over} min over.` : ''}`, 400);
@@ -348,7 +375,7 @@ export async function POST(req: NextRequest) {
           message = `An old ${label.toLowerCase()} from an earlier day was closed.`;
         } else {
           await (prisma as any).breakRecord.update({ where: { id: open.id }, data: { endedAt: now } });
-          const day = await computeDay(emp.id, record, now, dateKey);
+          const day = await computeDay(emp.id, record, now, dateKey, emp.shiftStart);
           const bucket = isLunch ? day.lunch : day.break;
           await prisma.attendanceRecord.update({
             where: { id: record.id },
@@ -363,7 +390,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const today = await buildState(emp.id, now);
+    const today = await buildState(emp.id, now, emp.shiftStart);
     return ok({ message, today });
   } catch (e) {
     return handleApiError(e);

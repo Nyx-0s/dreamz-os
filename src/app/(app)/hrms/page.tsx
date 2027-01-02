@@ -4,7 +4,7 @@ import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { BulkAttendanceGrid } from '@/components/bulk-attendance';
 import { TeamAttendanceNow } from '@/components/team-attendance-now';
-import { formatMinutes, formatOfficeTime } from '@/lib/attendance-policy';
+import { formatMinutes, formatOfficeMinute, formatOfficeTime, shiftRules } from '@/lib/attendance-policy';
 
 const HR_ADMIN = ['Super Admin', 'MD', 'CEO', 'HR Manager'];
 const FINANCE_APPROVERS = ['Super Admin', 'MD', 'CEO'];
@@ -36,7 +36,7 @@ export default function HrmsPage() {
   const [runs, setRuns] = useState<any[]>([]);
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const [loading, setLoading] = useState(true);
-  const [empForm, setEmpForm] = useState({ firstName: '', lastName: '', email: '', department: '', designation: '', phone: '', managerId: '' });
+  const [empForm, setEmpForm] = useState({ firstName: '', lastName: '', email: '', department: '', designation: '', phone: '', managerId: '', shiftStart: '' });
   const [attForm, setAttForm] = useState({ employeeId: '', date: new Date().toISOString().slice(0, 10), status: 'PRESENT', remarks: '' });
   const [leaveForm, setLeaveForm] = useState({ employeeId: '', type: 'PAID', startDate: '', endDate: '', reason: '' });
   const [runForm, setRunForm] = useState({ periodStart: '', periodEnd: '', notes: '' });
@@ -101,6 +101,17 @@ export default function HrmsPage() {
     if (!res.ok) { setErr(d.error || 'Failed'); return false; }
     setMsg(okMsg); await load(); return true;
   }
+  // Per-employee shift start: saved straight away. Empty = the standard 9:00 AM office shift.
+  async function saveShift(emp: any, value: string) {
+    const name = `${emp.firstName} ${emp.lastName || ''}`.trim();
+    if (value) {
+      const r = shiftRules(value);
+      await patch(`/api/hrms/employees/${emp.id}`, { shiftStart: value }, `Shift timing saved for ${name} — starts ${formatOfficeMinute(r.shiftStartMin)}, arrive by ${formatOfficeMinute(r.arrivalUntilMin)}, full day ${formatMinutes(r.requiredSpanMin)} in office / ${formatMinutes(r.requiredNetMin)} net work.`);
+    } else {
+      await patch(`/api/hrms/employees/${emp.id}`, { shiftStart: null }, `Shift timing reset for ${name} — back to the standard 9:00 AM start (arrive by 9:45 AM, 8h in office / 7h net work).`);
+    }
+  }
+
   async function loadBalances(employeeId: string) {
     if (!employeeId) { setBalances([]); setLeaveHistory([]); return; }
     setErr('');
@@ -135,13 +146,18 @@ export default function HrmsPage() {
         {canEditEmployees && (
           <div className="card p-5">
             <h2 className="font-semibold mb-3">Add employee</h2>
-            <form className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4" onSubmit={async (e) => { e.preventDefault(); if (await post('/api/hrms/employees', { ...empForm, managerId: empForm.managerId || undefined }, 'Employee created')) setEmpForm({ firstName: '', lastName: '', email: '', department: '', designation: '', phone: '', managerId: '' }); }}>
+            <form className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4" onSubmit={async (e) => { e.preventDefault(); if (await post('/api/hrms/employees', { ...empForm, managerId: empForm.managerId || undefined, shiftStart: empForm.shiftStart || undefined }, 'Employee created')) setEmpForm({ firstName: '', lastName: '', email: '', department: '', designation: '', phone: '', managerId: '', shiftStart: '' }); }}>
               <input className="input" placeholder="First name" value={empForm.firstName} onChange={(e) => setEmpForm({ ...empForm, firstName: e.target.value })} required />
               <input className="input" placeholder="Last name" value={empForm.lastName} onChange={(e) => setEmpForm({ ...empForm, lastName: e.target.value })} />
               <input className="input" type="email" placeholder="Email" value={empForm.email} onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })} />
               <input className="input" placeholder="Phone" value={empForm.phone} onChange={(e) => setEmpForm({ ...empForm, phone: e.target.value })} />
               <input className="input" placeholder="Department" value={empForm.department} onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })} />
               <input className="input" placeholder="Designation" value={empForm.designation} onChange={(e) => setEmpForm({ ...empForm, designation: e.target.value })} />
+              <div>
+                <label className="label">Shift start (optional)</label>
+                <input className="input" type="time" value={empForm.shiftStart} onChange={(e) => setEmpForm({ ...empForm, shiftStart: e.target.value })} title="Leave empty for the standard 9:00 AM start" />
+                <div className="text-[11px] text-slate-500 mt-1">Leave empty for 9:00 AM. The arrival cut-off is 45 minutes after the shift start.</div>
+              </div>
               <select className="input sm:col-span-2" value={empForm.managerId} onChange={(e) => setEmpForm({ ...empForm, managerId: e.target.value })}><option value="">Reporting manager (optional)</option>{employees.map((m: any) => <option key={m.id} value={m.id}>{m.firstName} {m.lastName || ''} ({m.department || 'No dept'})</option>)}</select>
               <button className="btn-primary sm:col-span-2">Add employee</button>
             </form>
@@ -150,9 +166,42 @@ export default function HrmsPage() {
 
         <div className="card p-5">
           <h2 className="font-semibold mb-3">Employees</h2>
-          <div className="overflow-x-auto"><table className="table"><thead><tr><th>Name</th><th>Dept</th><th>Designation</th><th>Status</th></tr></thead><tbody>
-            {employees.map((e: any) => <tr key={e.id}><td>{e.firstName} {e.lastName || ''}{e.employeeCode && <div className="text-xs text-slate-500">{e.employeeCode}</div>}</td><td>{e.department || '-'}</td><td>{e.designation || '-'}</td><td><Badge value={e.status} /></td></tr>)}
-            {!loading && employees.length === 0 && <tr><td colSpan={4} className="py-6 text-slate-500">No employees in your scope.</td></tr>}
+          <p className="text-xs text-slate-500 mb-3">Shift start is optional per person — leave it empty for the standard 9:00 AM start. The arrival cut-off is 45 minutes after the shift start (11:30 start → arrive by 12:15) and the full day shortens so the shift still ends at office close (11:30 → 6h in office / 5h net work).</p>
+          <div className="overflow-x-auto"><table className="table"><thead><tr><th>Name</th><th>Dept</th><th>Designation</th><th>Shift start</th><th>Status</th></tr></thead><tbody>
+            {employees.map((e: any) => {
+              const r = e.shiftStart ? shiftRules(e.shiftStart) : null;
+              return (
+                <tr key={e.id}>
+                  <td>{e.firstName} {e.lastName || ''}{e.employeeCode && <div className="text-xs text-slate-500">{e.employeeCode}</div>}</td>
+                  <td>{e.department || '-'}</td>
+                  <td>{e.designation || '-'}</td>
+                  <td className="align-top">
+                    {canEditEmployees ? (
+                      <div className="space-y-1">
+                        <input
+                          className="input py-1 text-xs w-[112px]"
+                          type="time"
+                          aria-label={`Shift start for ${e.firstName} ${e.lastName || ''}`.trim()}
+                          value={e.shiftStart || ''}
+                          onChange={(ev) => saveShift(e, ev.target.value)}
+                          title="Leave empty for the standard 9:00 AM start"
+                        />
+                        <div className="text-[11px] text-slate-500 whitespace-nowrap">
+                          {r ? `Arrive by ${formatOfficeMinute(r.arrivalUntilMin)} · ${formatMinutes(r.requiredSpanMin)} in office` : 'Default 9:00 AM'}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-sm whitespace-nowrap">
+                        {r ? `${formatOfficeMinute(r.shiftStartMin)} – 5:30 PM` : '9:00 AM (default)'}
+                        {r && <div className="text-[11px] text-slate-500">Arrive by {formatOfficeMinute(r.arrivalUntilMin)}</div>}
+                      </div>
+                    )}
+                  </td>
+                  <td><Badge value={e.status} /></td>
+                </tr>
+              );
+            })}
+            {!loading && employees.length === 0 && <tr><td colSpan={5} className="py-6 text-slate-500">No employees in your scope.</td></tr>}
           </tbody></table></div>
         </div>
       </div>

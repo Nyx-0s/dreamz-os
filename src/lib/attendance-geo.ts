@@ -6,7 +6,9 @@
 export const DEFAULT_OFFICE_LAT = 28.888387;
 export const DEFAULT_OFFICE_LNG = 76.614520;
 export const DEFAULT_OFFICE_RADIUS_M = 50; // metres around the office pin
-export const DEFAULT_MAX_ACCURACY_M = 150; // readings less precise than this cannot be trusted
+// Phones (especially indoors) often report ±50-200 m on their first fix before GPS settles.
+// Readings worse than this cannot be trusted; the browser keeps watching for a better fix first.
+export const DEFAULT_MAX_ACCURACY_M = 250;
 export const DEFAULT_ACCURACY_GRACE_M = 25; // small GPS error allowance added to the radius
 export const DEFAULT_OFFICE_LABEL = 'Dreamz Power office, Rohtak';
 
@@ -136,7 +138,7 @@ export function evaluatePunchLocation(input: unknown, office: OfficeGeofence): G
       radiusM,
       accuracyM,
       allowedM,
-      message: `Your location is too imprecise (±${Math.round(accuracyM)} m). Move to an open area or turn on GPS and try again.`,
+      message: `Your phone is still narrowing down your position (±${Math.round(accuracyM)} m) — that is too imprecise to confirm you are at the office. Wait a few seconds and press Refresh, or move near a window or step outside.`,
     };
   }
 

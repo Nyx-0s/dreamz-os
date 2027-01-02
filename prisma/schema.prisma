@@ -865,6 +865,9 @@ model Employee {
   orgUnitId          String?
   orgUnit            OrganizationUnit?   @relation(fields: [orgUnitId], references: [id])
   joinDate           DateTime?
+  // Optional per-employee shift start, "HH:MM" in 24h IST (e.g. "11:30"). Null/empty = office default 09:00.
+  // The arrival cut-off is shift start + 45 minutes; the full-day span shrinks so the shift still ends at office close.
+  shiftStart         String?
   status             String              @default("ACTIVE")
   bankAccountEnc     String?
   bankAccountMasked  String?
@@ -1483,6 +1486,12 @@ model LeadSheetRow {
   format    Json?
   leadId    String?   @unique
   lead      Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  // Calling work done on this row inside the CRM (Google-Sheets-style calling grid).
+  remark     String?   // last telecaller remark for this row
+  remarkAt   DateTime? // when the remark was last saved
+  remarkById String?   // user who saved the remark (plain id, no relation)
+  calledAt   DateTime? // last time "Call" was pressed for this row
+  callCount  Int       @default(0)
   createdAt DateTime  @default(now())
 
   @@unique([sheetId, rowIndex])

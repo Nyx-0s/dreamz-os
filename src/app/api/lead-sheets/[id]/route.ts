@@ -4,6 +4,7 @@ import { ok, bad, handleApiError } from '@/lib/api';
 import { requireUser, isSuperAdmin, hasPermission } from '@/lib/rbac';
 import { auditLog } from '@/lib/audit';
 import { isSheetColorConfigured } from '@/lib/google-sheet-colors';
+import { SHEET_ROW_LEAD_SELECT, remarkUserIds, rowWorkPayload } from '@/lib/lead-sheet-work';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       orderBy: { rowIndex: 'asc' },
       select: {
         id: true, rowIndex: true, data: true, format: true, leadId: true,
-        lead: { select: { id: true, status: true, vertical: true, deletedAt: true, owner: { select: { id: true, name: true } } } },
+        // calling work done on the row inside CRM (remark + call tracking)
+        remark: true, remarkAt: true, remarkById: true, calledAt: true, callCount: true,
+        lead: { select: SHEET_ROW_LEAD_SELECT },
       },
     });
 
@@ -54,6 +57,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const total = matched.length;
     const paged = matched.slice((page - 1) * limit, page * limit);
 
+    // Names for "remark by" (one query for the page).
+    const remarkIds = remarkUserIds(paged as any);
+    const remarkUsers = remarkIds.length
+      ? await prisma.user.findMany({ where: { id: { in: remarkIds } }, select: { id: true, name: true } })
+      : [];
+    const remarkUserName = new Map(remarkUsers.map((u) => [u.id, u.name]));
+
     return ok({
       sheet: {
         id: sheet.id, name: sheet.name, fileName: sheet.fileName, columns,
@@ -64,10 +74,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         // Who else has access is only shown to the Super Admin (who manages grants).
         access: admin ? sheet.access.map((a) => a.user) : undefined,
       },
-      rows: paged.map((r) => ({
-        id: r.id, rowIndex: r.rowIndex, data: r.data, format: r.format ?? null, leadId: r.leadId,
-        lead: r.lead ? { id: r.lead.id, status: r.lead.status, vertical: r.lead.vertical, archived: !!r.lead.deletedAt, owner: r.lead.owner } : null,
-      })),
+      rows: paged.map((r) => rowWorkPayload(r, r.remarkById ? { id: r.remarkById, name: remarkUserName.get(r.remarkById) || 'Unknown' } : null)),
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
       canManage: admin,
       // Only people who can actually open CRM get the lead links (grant alone doesn't unlock /leads).

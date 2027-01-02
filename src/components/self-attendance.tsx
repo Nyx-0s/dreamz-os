@@ -1,8 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ARRIVAL_UNTIL_MIN, BREAK_ALLOWANCE_MIN, DEPARTURE_FROM_MIN, LUNCH_ALLOWANCE_MIN,
-  REQUIRED_NET_MIN, REQUIRED_SPAN_MIN, formatMinutes, formatOfficeTime, officeMinutesOfDay,
+  ARRIVAL_UNTIL_MIN, BREAK_ALLOWANCE_MIN, DEPARTURE_FROM_MIN, DEPARTURE_UNTIL_MIN, LUNCH_ALLOWANCE_MIN,
+  OFFICE_START_MIN, REQUIRED_NET_MIN, REQUIRED_SPAN_MIN, formatMinutes, formatOfficeMinute,
+  formatOfficeTime, officeMinutesOfDay,
 } from '@/lib/attendance-policy';
 import {
   DEFAULT_OFFICE_LABEL, DEFAULT_OFFICE_LAT, DEFAULT_OFFICE_LNG, DEFAULT_OFFICE_RADIUS_M,
@@ -62,7 +63,10 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState<Action | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [geo, setGeo] = useState<GeoReading>({ status: 'locating' });
+  // While a location read is running, background checks do not start another one.
   const locatingRef = useRef(false);
+  // Every read gets a sequence number; a slow, older read never overwrites a newer result on screen.
+  const seqRef = useRef(0);
 
   const load = useCallback(async () => {
     try {
@@ -73,38 +77,87 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
     } catch (e: any) { setErr(e.message || 'Could not load attendance'); }
   }, []);
 
-  // Ask the browser for the current position. Resolves with the reading (or the reason it
-  // failed) so a punch press can wait for a fresh fix before calling the API.
-  const readLocation = useCallback((maximumAge = 0): Promise<{ loc: PunchLocation | null; error?: GeoReading }> => {
+  // Ask the browser for the current position. Phones often report a coarse first fix (±300 m or
+  // more) and only sharpen it over the next few seconds, so instead of a single getCurrentPosition
+  // we watch the position and keep the most accurate reading: the moment the phone reports a good
+  // fix (≤ goodAccuracyM) we stop early, otherwise we keep the best fix collected before the
+  // time limit runs out. Resolves with the reading (or the reason it failed) so a punch press can
+  // wait for a fresh fix before calling the API.
+  const readLocation = useCallback((maximumAge = 0, opts: { maxWaitMs?: number; goodAccuracyM?: number } = {}): Promise<{ loc: PunchLocation | null; error?: GeoReading }> => {
+    const isPunch = maximumAge === 0;
+    // A background refresh never stacks on top of a read that is already running.
+    if (!isPunch && locatingRef.current) return Promise.resolve({ loc: null });
+    const maxWaitMs = opts.maxWaitMs ?? (isPunch ? 20_000 : 12_000);
+    const goodAccuracyM = opts.goodAccuracyM ?? (isPunch ? 35 : 50);
+    const seq = ++seqRef.current;
+    locatingRef.current = true;
     return new Promise((resolve) => {
-      const fail = (error: GeoReading) => { setGeo(error); resolve({ loc: null, error }); };
+      const unsupported: GeoReading = { status: 'unsupported', message: 'This browser does not support location. Open Dreamz OS in Chrome or Safari with location turned on.' };
       if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-        fail({ status: 'unsupported', message: 'This browser does not support location. Open Dreamz OS in Chrome or Safari with location turned on.' });
+        locatingRef.current = false;
+        setGeo(unsupported);
+        resolve({ loc: null, error: unsupported });
         return;
       }
-      if (locatingRef.current && maximumAge > 0) return; // a background check is already running
-      locatingRef.current = true;
-      setGeo((prev) => (prev.status === 'ready' && maximumAge > 0 ? prev : { status: 'locating' }));
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
+      if (isPunch) setGeo({ status: 'locating' });
+      else setGeo((prev) => (prev.status === 'ready' ? prev : { status: 'locating' }));
+
+      let best: PunchLocation | null = null;
+      let done = false;
+      let watchId: number | null = null;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let lastError: GeoReading | null = null;
+
+      const finish = (result: { loc: PunchLocation | null; error?: GeoReading }) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        if (watchId != null) { try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ } }
+        if (seq === seqRef.current) {
           locatingRef.current = false;
-          const loc = normalisePunchLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
-          if (!loc) {
-            fail({ status: 'error', message: 'Your location could not be read. Turn on location (GPS) and try again.' });
-            return;
-          }
-          setGeo({ status: 'ready', loc, at: Date.now() });
-          resolve({ loc });
-        },
-        (e) => {
-          locatingRef.current = false;
-          if (e.code === 1) fail({ status: 'denied', message: 'Location is blocked for this site. Allow location access in your browser settings, then press Refresh.' });
-          else if (e.code === 2) fail({ status: 'unavailable', message: 'Location is unavailable. Turn on GPS / location services and try again.' });
-          else if (e.code === 3) fail({ status: 'error', message: 'The location check timed out. Move to an open area and press Refresh.' });
-          else fail({ status: 'error', message: 'Could not get your location. Turn on GPS and try again.' });
-        },
-        { enableHighAccuracy: true, timeout: 15_000, maximumAge },
-      );
+          if (result.loc) setGeo({ status: 'ready', loc: result.loc, at: Date.now() });
+          else if (result.error) setGeo(result.error);
+        }
+        resolve(result);
+      };
+
+      const consider = (pos: GeolocationPosition) => {
+        const loc = normalisePunchLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy });
+        if (!loc) return;
+        if (!best || (loc.accuracy ?? Infinity) < (best.accuracy ?? Infinity)) best = loc;
+        if ((best.accuracy ?? Infinity) <= goodAccuracyM) finish({ loc: best });
+      };
+
+      try {
+        watchId = navigator.geolocation.watchPosition(
+          consider,
+          (e) => {
+            if (e.code === 1) {
+              // Permission blocked: no point waiting for the timer.
+              finish({ loc: null, error: { status: 'denied', message: 'Location is blocked for this site. Allow location access in your browser settings, then press Refresh.' } });
+              return;
+            }
+            // Unavailable / timed out: remember why, but keep the watch running (a fix may still arrive).
+            if (e.code === 2) lastError = { status: 'unavailable', message: 'Location is unavailable. Turn on GPS / location services and try again.' };
+            else if (e.code === 3) lastError = { status: 'error', message: 'The location check timed out. Move near a window or step outside, then press Refresh.' };
+            else lastError = { status: 'error', message: 'Could not get your location. Turn on GPS and try again.' };
+            if (e.code === 2 && !best) {
+              // GPS is switched off entirely — waiting will not help.
+              finish({ loc: null, error: lastError });
+            }
+          },
+          { enableHighAccuracy: true, timeout: maxWaitMs, maximumAge: Math.max(0, maximumAge) },
+        );
+      } catch {
+        finish({ loc: null, error: { status: 'error', message: 'Could not get your location. Turn on GPS and try again.' } });
+        return;
+      }
+
+      // Time limit: keep the best fix seen so far, or report why nothing usable arrived.
+      timer = setTimeout(() => {
+        if (best) finish({ loc: best });
+        else finish({ loc: null, error: lastError || { status: 'error', message: 'The location check timed out. Stand near a window or step outside, then press Refresh.' } });
+      }, maxWaitMs + 1000);
     });
   }, []);
 
@@ -121,12 +174,26 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   const linked = !!data?.linked;
   useEffect(() => {
     if (!linked) return;
-    readLocation(30_000);
+    readLocation(60_000);
     const every = setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') readLocation(30_000);
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') readLocation(60_000);
     }, 45_000);
     return () => clearInterval(every);
   }, [linked, readLocation]);
+
+  // A coarse first fix usually sharpens within seconds — while the phone reports low accuracy,
+  // keep re-reading automatically (every 8 s, only when the tab is visible) until it improves.
+  const liveGeofence: OfficeGeofence = data?.today?.geofence || FALLBACK_GEOFENCE;
+  const liveEval = linked && geo.status === 'ready' && geo.loc ? evaluatePunchLocation(geo.loc, liveGeofence) : null;
+  const liveLowAccuracy = !!liveEval && !liveEval.allowed && liveEval.code === 'LOW_ACCURACY';
+  const geoAt = geo.at || 0;
+  useEffect(() => {
+    if (!linked || !liveLowAccuracy) return;
+    const timer = setTimeout(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') readLocation(0, { maxWaitMs: 12_000, goodAccuracyM: 40 });
+    }, 8_000);
+    return () => clearTimeout(timer);
+  }, [linked, liveLowAccuracy, geoAt, readLocation]);
 
   if (!data) {
     return <div className="card p-5 text-sm text-slate-500">{err || 'Loading today\'s attendance…'}</div>;
@@ -142,7 +209,19 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
 
   const t = data.today;
   const L = liveTotals(t, nowMs);
-  const policy = t.policy || {};
+  // The employee's own timing rules (custom shift start or the standard 9:00 AM day), computed by the server.
+  const rules = t.rules || {};
+  const shiftStartMin = typeof rules.shiftStartMin === 'number' ? rules.shiftStartMin : OFFICE_START_MIN;
+  const arrivalFromMin = typeof rules.arrivalFromMin === 'number' ? rules.arrivalFromMin : OFFICE_START_MIN;
+  const arrivalUntilMin = typeof rules.arrivalUntilMin === 'number' ? rules.arrivalUntilMin : ARRIVAL_UNTIL_MIN;
+  const requiredSpanMin = typeof rules.requiredSpanMin === 'number' ? rules.requiredSpanMin : REQUIRED_SPAN_MIN;
+  const requiredNetMin = typeof rules.requiredNetMin === 'number' ? rules.requiredNetMin : REQUIRED_NET_MIN;
+  const isDefaultShift = typeof rules.isDefault === 'boolean' ? rules.isDefault : shiftStartMin === OFFICE_START_MIN;
+  const shiftLabel = formatOfficeMinute(shiftStartMin);
+  const arrivalFromLabel = formatOfficeMinute(arrivalFromMin);
+  const arrivalUntilLabel = formatOfficeMinute(arrivalUntilMin);
+  const departureFromLabel = formatOfficeMinute(DEPARTURE_FROM_MIN);
+  const departureUntilLabel = formatOfficeMinute(DEPARTURE_UNTIL_MIN);
   const inOfficeMs = L.inAt != null;
   const done = !!t.checkOutAt;
 
@@ -200,7 +279,7 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
 
   const canLunch = t.canCheckOut && !t.active && L.lunchUsed < LUNCH_ALLOWANCE_MIN;
   const canBreak = t.canCheckOut && !t.active && L.breakUsed < BREAK_ALLOWANCE_MIN;
-  const lateNow = officeMinutesOfDay(new Date(nowMs)) > ARRIVAL_UNTIL_MIN;
+  const lateNow = officeMinutesOfDay(new Date(nowMs)) > arrivalUntilMin;
 
   const geoState: 'ok' | 'pending' | 'bad' = geo.status === 'ready' && geoEval
     ? (geoEval.allowed ? 'ok' : 'bad')
@@ -210,7 +289,7 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
       : geo.status === 'ready' && geoEval
         ? (geoEval.allowed
           ? `At ${geofence.label} · ${metresAway(geoEval.distanceM)} away`
-          : geoEval.code === 'LOW_ACCURACY' ? 'Location signal is too weak' : `Outside the ${geofence.radiusM} m zone · ${metresAway(geoEval.distanceM)} from office`)
+          : geoEval.code === 'LOW_ACCURACY' ? `Still pinpointing your location${geoEval.accuracyM != null ? ` (±${Math.round(geoEval.accuracyM)} m)` : ''}` : `Outside the ${geofence.radiusM} m zone · ${metresAway(geoEval.distanceM)} from office`)
         : geo.status === 'denied' ? 'Location is blocked'
           : geo.status === 'unsupported' ? 'Location not supported'
             : geo.status === 'unavailable' ? 'Location is off'
@@ -222,7 +301,7 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
           ? (geoEval.distanceM != null && geoEval.distanceM > geofence.radiusM
             ? `Within the ${geofence.radiusM} m office zone plus GPS accuracy allowance${geoEval.accuracyM != null ? ` (±${Math.round(geoEval.accuracyM)} m)` : ''}. Punch in and punch out are enabled.`
             : `Inside the ${geofence.radiusM} m office zone${geoEval.accuracyM != null ? ` (GPS accuracy ±${Math.round(geoEval.accuracyM)} m)` : ''}. Punch in and punch out are enabled.`)
-          : geoEval.message)
+          : geoEval.message + (geoEval.code === 'LOW_ACCURACY' ? ' Retrying automatically…' : ''))
         : (geo.message || geoBlockedReason);
 
   const locationPanel = (
@@ -267,7 +346,9 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
     </>
   );
 
-  const policyLine = `Office 9:00 AM – 5:30 PM (Mon–Sat) · arrive 9:00–9:45 AM · leave 5:00–5:45 PM · 8h in office incl. 40m lunch + 20m break = 7h net work`;
+  const policyLine = isDefaultShift
+    ? `Office 9:00 AM – 5:30 PM (Mon–Sat) · arrive 9:00–9:45 AM · leave 5:00–5:45 PM · ${formatMinutes(requiredSpanMin)} in office incl. 40m lunch + 20m break = ${formatMinutes(requiredNetMin)} net work`
+    : `Your shift starts ${shiftLabel} (Mon–Sat) · arrive ${arrivalFromLabel}–${arrivalUntilLabel} · leave ${departureFromLabel}–${departureUntilLabel} · ${formatMinutes(requiredSpanMin)} in office incl. 40m lunch + 20m break = ${formatMinutes(requiredNetMin)} net work`;
 
   // ---------- Compact strip (Workspace dashboard) ----------
   if (compact) {
@@ -294,7 +375,7 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
           </div>
         )}
         {!inOfficeMs && t.status !== 'LEAVE' && (
-          <div className="text-xs text-slate-500">Log in, press <b>Mark present</b>, then mark lunch and break (start + end) and check out when you leave.{lateNow ? ' It is past 9:45 AM — marking now will be recorded as late.' : ''}</div>
+          <div className="text-xs text-slate-500">Log in, press <b>Mark present</b>, then mark lunch and break (start + end) and check out when you leave.{lateNow ? ` It is past ${arrivalUntilLabel} — marking now will be recorded as late.` : ''}</div>
         )}
         {done && <div className="text-xs text-slate-600">{t.evaluation?.result}</div>}
       </div>
@@ -302,18 +383,18 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
   }
 
   // ---------- Full card (My Workspace) ----------
-  const arrivedState = L.inAt == null ? 'pending' : (officeMinutesOfDay(new Date(L.inAt)) <= ARRIVAL_UNTIL_MIN ? 'ok' : 'fail');
+  const arrivedState = L.inAt == null ? 'pending' : (officeMinutesOfDay(new Date(L.inAt)) <= arrivalUntilMin ? 'ok' : 'fail');
   const leftState = L.outAt == null ? 'pending' : (officeMinutesOfDay(new Date(L.outAt)) >= DEPARTURE_FROM_MIN ? 'ok' : 'fail');
-  const spanState = L.inAt == null ? 'pending' : (L.span >= REQUIRED_SPAN_MIN ? 'ok' : (done ? 'fail' : 'pending'));
-  const netState = L.inAt == null ? 'pending' : (L.net >= REQUIRED_NET_MIN ? 'ok' : (done ? 'fail' : 'pending'));
+  const spanState = L.inAt == null ? 'pending' : (L.span >= requiredSpanMin ? 'ok' : (done ? 'fail' : 'pending'));
+  const netState = L.inAt == null ? 'pending' : (L.net >= requiredNetMin ? 'ok' : (done ? 'fail' : 'pending'));
   const lunchState = L.lunchUsed > LUNCH_ALLOWANCE_MIN ? 'fail' : (t.lunch?.open || L.lunchUsed === 0 ? 'pending' : 'ok');
   const breakState = L.breakUsed > BREAK_ALLOWANCE_MIN ? 'fail' : (t.break?.open || L.breakUsed === 0 ? 'pending' : 'ok');
 
   const checks: { state: 'ok' | 'fail' | 'pending'; label: string; detail: string }[] = [
-    { state: arrivedState, label: 'Arrived between 9:00 and 9:45 AM', detail: L.inAt != null ? formatOfficeTime(t.checkInAt) : 'not yet' },
-    { state: leftState, label: 'Left between 5:00 and 5:45 PM', detail: L.outAt != null ? formatOfficeTime(t.checkOutAt) : 'not yet' },
-    { state: spanState, label: '8h 00m in office, including lunch and break', detail: `${formatMinutes(L.span)} so far${L.span < REQUIRED_SPAN_MIN ? ` · ${formatMinutes(REQUIRED_SPAN_MIN - L.span)} to go` : ''}` },
-    { state: netState, label: '7h 00m working time, excluding lunch and break', detail: `${formatMinutes(L.net)} so far${L.net < REQUIRED_NET_MIN ? ` · ${formatMinutes(REQUIRED_NET_MIN - L.net)} to go` : ''}` },
+    { state: arrivedState, label: `Arrived between ${arrivalFromLabel} and ${arrivalUntilLabel}`, detail: L.inAt != null ? formatOfficeTime(t.checkInAt) : 'not yet' },
+    { state: leftState, label: `Left between ${departureFromLabel} and ${departureUntilLabel}`, detail: L.outAt != null ? formatOfficeTime(t.checkOutAt) : 'not yet' },
+    { state: spanState, label: `${formatMinutes(requiredSpanMin)} in office, including lunch and break`, detail: `${formatMinutes(L.span)} so far${L.span < requiredSpanMin ? ` · ${formatMinutes(requiredSpanMin - L.span)} to go` : ''}` },
+    { state: netState, label: `${formatMinutes(requiredNetMin)} working time, excluding lunch and break`, detail: `${formatMinutes(L.net)} so far${L.net < requiredNetMin ? ` · ${formatMinutes(requiredNetMin - L.net)} to go` : ''}` },
     { state: lunchState, label: 'Lunch: 40 min a day, marked twice (start and end)', detail: `${L.lunchUsed}m used · ${L.lunchMarks} of 2 marks${L.lunchUsed > LUNCH_ALLOWANCE_MIN ? ` · ${L.lunchUsed - LUNCH_ALLOWANCE_MIN}m over` : ''}` },
     { state: breakState, label: 'Break: 20 min a day, marked twice (start and end)', detail: `${L.breakUsed}m used · ${L.breakMarks} of 2 marks${L.breakUsed > BREAK_ALLOWANCE_MIN ? ` · ${L.breakUsed - BREAK_ALLOWANCE_MIN}m over` : ''}` },
   ];
@@ -358,15 +439,15 @@ export function SelfAttendance({ compact = false }: { compact?: boolean }) {
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         {stat('Check-in', L.inAt != null ? formatOfficeTime(t.checkInAt) : '—', checkInExtra)}
         {stat('Check-out', L.outAt != null ? formatOfficeTime(t.checkOutAt) : '—', checkOutExtra)}
-        {stat('In office', inOfficeMs ? formatMinutes(L.span) : '—', `need ${formatMinutes(REQUIRED_SPAN_MIN)}`)}
-        {stat('Net work', inOfficeMs ? formatMinutes(L.net) : '—', `need ${formatMinutes(REQUIRED_NET_MIN)}`)}
+        {stat('In office', inOfficeMs ? formatMinutes(L.span) : '—', `need ${formatMinutes(requiredSpanMin)}`)}
+        {stat('Net work', inOfficeMs ? formatMinutes(L.net) : '—', `need ${formatMinutes(requiredNetMin)}`)}
         {stat('Lunch used', `${L.lunchUsed} / ${LUNCH_ALLOWANCE_MIN} min`, `${L.lunchMarks} of 2 marks`, L.lunchUsed > LUNCH_ALLOWANCE_MIN)}
         {stat('Break used', `${L.breakUsed} / ${BREAK_ALLOWANCE_MIN} min`, `${L.breakMarks} of 2 marks`, L.breakUsed > BREAK_ALLOWANCE_MIN)}
       </div>
 
       {!inOfficeMs && t.status !== 'LEAVE' && (
         <div className="text-sm text-slate-600">
-          Press <b>Mark present</b> when you reach the office.{lateNow ? ' It is past 9:45 AM, so marking now will be recorded as late.' : ''}
+          Press <b>Mark present</b> when you reach the office.{lateNow ? ` It is past ${arrivalUntilLabel}, so marking now will be recorded as late.` : ''}
         </div>
       )}
       {t.active === 'LUNCH' && <div className="text-sm text-amber-800">Lunch is running — press <b>End lunch</b> when you are back at your desk.</div>}

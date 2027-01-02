@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ATTENDANCE_POLICY, evaluateDay, formatMinutes, formatOfficeTime, officeDateKey,
-  officeDayStartUtc, officeMinutesOfDay,
+  ATTENDANCE_POLICY, evaluateDay, formatMinutes, formatOfficeMinute, formatOfficeTime, normaliseShiftStart,
+  officeDateKey, officeDayStartUtc, officeMinutesOfDay, parseShiftStart, policyBlurb, shiftRules,
 } from './attendance-policy';
 
 // Helper: an IST wall-clock moment on 2026-12-18 (IST = UTC+5:30).
@@ -124,5 +124,120 @@ describe('evaluateDay', () => {
     expect(e.status).toBeNull();
     expect(e.complete).toBe(false);
     expect(e.result).toContain('still working');
+  });
+});
+
+describe('per-employee shift start', () => {
+  it('keeps the standard 9:00 AM rules when no shift start is set', () => {
+    const r = shiftRules(null);
+    expect(r.isDefault).toBe(true);
+    expect(r.shiftStart).toBe('09:00');
+    expect(r.arrivalFromMin).toBe(540);
+    expect(r.arrivalUntilMin).toBe(585); // 9:45 AM
+    expect(r.requiredSpanMin).toBe(480);
+    expect(r.requiredNetMin).toBe(420);
+    expect(r.departureFromMin).toBe(1020); // 5:00 PM for everyone
+    expect(r.departureUntilMin).toBe(1065); // 5:45 PM
+    expect(r.officeEndMin).toBe(1050); // 5:30 PM
+    expect(shiftRules('09:00')).toEqual(r);
+  });
+
+  it('moves the arrival cut-off and shortens the full day for an 11:30 start', () => {
+    const r = shiftRules('11:30');
+    expect(r.isDefault).toBe(false);
+    expect(r.shiftStartMin).toBe(690);
+    expect(r.arrivalFromMin).toBe(690); // arrive from 11:30 AM
+    expect(r.arrivalUntilMin).toBe(735); // cut-off 12:15 PM (11:30 + 45 min)
+    expect(r.requiredSpanMin).toBe(360); // 11:30 -> 5:30 = 6h in office
+    expect(r.requiredNetMin).toBe(300); // minus 40m lunch + 20m break = 5h net
+    expect(r.departureFromMin).toBe(1020); // departure window unchanged
+    expect(r.departureUntilMin).toBe(1065);
+  });
+
+  it('never asks for more than the standard 8h span on an early shift', () => {
+    const r = shiftRules('08:00');
+    expect(r.arrivalUntilMin).toBe(525); // 8:45 AM
+    expect(r.requiredSpanMin).toBe(480);
+    expect(r.requiredNetMin).toBe(420);
+  });
+
+  it('parses and normalises shift start values safely', () => {
+    expect(parseShiftStart('11:30')).toBe(690);
+    expect(parseShiftStart('9:05')).toBe(545);
+    expect(normaliseShiftStart('9:05')).toBe('09:05');
+    expect(normaliseShiftStart('11:30')).toBe('11:30');
+    for (const bad of ['', '  ', null, undefined, '25:00', '11:60', '11:30:00', 'noon', '03:00', '16:00', 1130]) {
+      expect(parseShiftStart(bad)).toBeNull();
+    }
+    expect(normaliseShiftStart('')).toBeNull();
+  });
+
+  it('formats minutes-since-midnight as IST clock time', () => {
+    expect(formatOfficeMinute(585)).toBe('9:45 AM');
+    expect(formatOfficeMinute(690)).toBe('11:30 AM');
+    expect(formatOfficeMinute(735)).toBe('12:15 PM');
+    expect(formatOfficeMinute(1020)).toBe('5:00 PM');
+    expect(formatOfficeMinute(0)).toBe('12:00 AM');
+  });
+
+  it('accepts an 11:30-12:15 arrival as on time for an 11:30 shift', () => {
+    const shift = { shiftStart: '11:30' };
+    expect(evaluateDay({ checkInAt: ist(11, 30) }, ist(11, 30), shift).arrivedOnTime).toBe(true);
+    expect(evaluateDay({ checkInAt: ist(11, 45) }, ist(11, 45), shift).arrivedOnTime).toBe(true);
+    const atCutOff = evaluateDay({ checkInAt: ist(12, 15) }, ist(12, 15), shift);
+    expect(atCutOff.arrivedOnTime).toBe(true);
+    expect(atCutOff.arrivedLateBy).toBe(0);
+    const past = evaluateDay({ checkInAt: ist(12, 16) }, ist(12, 16), shift);
+    expect(past.arrivedOnTime).toBe(false);
+    expect(past.arrivedLateBy).toBe(1);
+  });
+
+  it('counts 11:30 AM to 5:30 PM (with lunch and break) as a full day for an 11:30 shift', () => {
+    const e = evaluateDay({ checkInAt: ist(11, 30), checkOutAt: ist(17, 30), lunchMinutes: 40, breakMinutes: 20 }, ist(18, 0), { shiftStart: '11:30' });
+    expect(e.spanMinutes).toBe(360);
+    expect(e.netMinutes).toBe(300);
+    expect(e.requiredSpanMin).toBe(360);
+    expect(e.requiredNetMin).toBe(300);
+    expect(e.complete).toBe(true);
+    expect(e.arrivedOnTime).toBe(true);
+    expect(e.status).toBe('PRESENT');
+    expect(e.result).toContain('full day');
+  });
+
+  it('marks a 11:30-shift employee late only after 12:15 PM', () => {
+    const ok = evaluateDay({ checkInAt: ist(11, 45), checkOutAt: ist(17, 45), lunchMinutes: 40, breakMinutes: 20 }, ist(18, 0), { shiftStart: '11:30' });
+    expect(ok.status).toBe('PRESENT');
+    const late = evaluateDay({ checkInAt: ist(12, 30), checkOutAt: ist(17, 45), lunchMinutes: 40, breakMinutes: 20 }, ist(18, 0), { shiftStart: '11:30' });
+    expect(late.arrivedOnTime).toBe(false);
+    expect(late.arrivedLateBy).toBe(15);
+    expect(late.status).toBe('LATE');
+    expect(late.complete).toBe(false); // 5h 15m span is under the 6h requirement
+  });
+
+  it('treats leaving at 5:00 PM on an 11:30 shift as a short day', () => {
+    const e = evaluateDay({ checkInAt: ist(11, 30), checkOutAt: ist(17, 0), lunchMinutes: 40, breakMinutes: 20 }, ist(18, 0), { shiftStart: '11:30' });
+    expect(e.spanMinutes).toBe(330);
+    expect(e.spanShortBy).toBe(30);
+    expect(e.complete).toBe(false);
+    expect(e.status).toBe('HALF_DAY');
+  });
+
+  it('does not change anything for employees without a shift start', () => {
+    const plain = evaluateDay({ checkInAt: ist(9, 45), checkOutAt: ist(17, 45), lunchMinutes: 40, breakMinutes: 20 }, ist(18, 0));
+    expect(plain.spanMinutes).toBe(480);
+    expect(plain.status).toBe('PRESENT');
+    expect(plain.requiredSpanMin).toBe(480);
+    const late = evaluateDay({ checkInAt: ist(10, 0), checkOutAt: ist(18, 20), lunchMinutes: 40, breakMinutes: 20 }, ist(19, 0), { shiftStart: null });
+    expect(late.status).toBe('LATE');
+    expect(late.arrivedLateBy).toBe(15);
+  });
+
+  it('describes the custom shift in the blurb and keeps the standard blurb for the default', () => {
+    expect(policyBlurb()).toContain('9:00 and 9:45 AM');
+    const blurb = policyBlurb('11:30');
+    expect(blurb).toContain('11:30 AM');
+    expect(blurb).toContain('12:15 PM');
+    expect(blurb).toContain('6h 00m');
+    expect(blurb).toContain('5h 00m');
   });
 });
